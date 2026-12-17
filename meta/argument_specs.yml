@@ -127,7 +127,8 @@ argument_specs:
       monitoring_alert_webhooks:
         type: list
         elements: dict
-        description: Alertmanager webhook receivers, as dictionaries with name and url.
+        no_log: true
+        description: Alertmanager webhook receivers, as dictionaries with name, url, and optionally a bearer token and send_resolved.
       monitoring_center_deadman_url:
         type: str
         no_log: true

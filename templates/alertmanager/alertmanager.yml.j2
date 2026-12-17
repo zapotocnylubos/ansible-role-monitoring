@@ -52,6 +52,12 @@ receivers:
 {%   for hook in monitoring_alert_webhooks %}
       - url: {{ hook.url | to_json }}
         send_resolved: {{ hook.send_resolved | default(true) | bool | to_json }}
+{%     if hook.token | default('') %}
+        http_config:
+          authorization:
+            type: Bearer
+            credentials: {{ hook.token | to_json }}
+{%     endif %}
 {%   endfor %}
 {% endif %}
   - name: deadman

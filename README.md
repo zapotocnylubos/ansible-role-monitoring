@@ -2,23 +2,63 @@
 
 [![CI](https://github.com/zapotocnylubos/ansible-role-monitoring/actions/workflows/ci.yml/badge.svg)](https://github.com/zapotocnylubos/ansible-role-monitoring/actions/workflows/ci.yml)
 
-> **In development.** The agent, the center's storage and the alerts work; the uptime checks and the dashboards are
-> not written yet. The design and the milestones are in [`docs/plan.md`](docs/plan.md).
-
 One place to see every machine's metrics and logs, and alerts when something is wrong, from the first apply, without
-writing rules. For a homelab of three machines or a company's servers.
+writing a rule. For a homelab of three machines or a company's servers: the defaults are the homelab, the company is
+variables.
 
-- **Agent** on every host: [Grafana Alloy](https://grafana.com/docs/alloy/) collects host and container metrics,
-  the journal, every container's logs and your apps' `/metrics`, and pushes them to the center.
+- **Agent** on every host: [Grafana Alloy](https://grafana.com/docs/alloy/) sends host and container metrics, the
+  journal, every container's logs and your apps' own `/metrics` to the center.
 - **Center** on one host, on Docker Compose: VictoriaMetrics and VictoriaLogs store, vmalert and Alertmanager alert,
-  Gatus checks uptime and certificate and domain expiry, Grafana shows it all.
+  Gatus checks uptime, certificates and domains, Grafana shows it all.
 
-## How it will be used
+## What you get
+
+- **Alerts from the first apply**: a host down, a disk filling, CPU or memory high, a failed systemd unit, an OOM
+  kill, a container restarting, clock skew, unusual outbound traffic, a failed or missed backup, a reboot or an
+  upgrade waiting for a week, an endpoint down, a certificate or domain expiring.
+- **The monitoring is monitored**: a Watchdog pings a dead-man URL every minute, and each host writes a heartbeat to
+  its journal and its Docker logs, so a quiet host is told apart from one whose logs stopped arriving.
+- **One token per host**, which can only push, and whose `host` label is forced: a compromised host cannot query the
+  monitoring or pose as another host.
+- **Dashboards**: an overview of every host, one host in detail with its containers and logs, uptime, and the center's
+  own health.
+- **Hardened**: every container drops all capabilities and runs as a non-root user on a read-only filesystem; Alloy
+  runs as its own user under a systemd sandbox; nothing is published beyond loopback unless you say so.
+- Pinned versions, tested together in CI on every change; safe to run again.
+
+## Requirements
+
+- Debian 12 or 13, or Ubuntu 24.04, on every host.
+- On the center: Docker Engine with the Compose plugin (for example with
+  [`geerlingguy.docker`](https://github.com/geerlingguy/ansible-role-docker)), about 2 GB of memory, and disk for
+  the retention you choose. The first start downloads Grafana's VictoriaLogs plugin from grafana.com.
+- A way for agents to reach the center's ingest port: a VPN such as Tailscale (recommended), TLS, or your own proxy.
+
+## Install
+
+```yaml
+# requirements.yml
+roles:
+  - name: zapotocnylubos.monitoring
+    src: git+https://github.com/zapotocnylubos/ansible-role-monitoring.git
+    version: v1.0.0
+
+collections:
+  - name: community.docker
+    version: ">=3.8.0"
+  - name: community.general
+    version: ">=7.0.0"
+```
+
+## Quick start
+
+Set the variables **in inventory** (`group_vars`, `host_vars`), not as role parameters: the center reads every
+agent's label and token through `hostvars`, so applying with `--limit monitor` still knows the whole fleet.
 
 ```yaml
 # group_vars/all.yml: every machine reports
 monitoring_agent: true
-monitoring_center_url: https://monitor.example.ts.net:8427
+monitoring_center_url: https://monitor.tailnet-name.ts.net:8427
 monitoring_agent_token: "{{ vault_monitoring_tokens[inventory_hostname] }}"
 ```
 
@@ -27,7 +67,11 @@ monitoring_agent_token: "{{ vault_monitoring_tokens[inventory_hostname] }}"
 monitoring_center: true
 monitoring_grafana_admin_password: "{{ vault_grafana_admin_password }}"
 monitoring_alert_email_to: ops@example.com
-monitoring_center_deadman_url: https://hc-ping.com/<uuid>
+monitoring_smtp_host: smtp.example.com
+monitoring_smtp_from: monitoring@example.com
+monitoring_smtp_username: monitoring@example.com
+monitoring_smtp_password: "{{ vault_smtp_password }}"
+monitoring_center_deadman_url: https://hc-ping.com/your-check-uuid
 ```
 
 ```yaml
@@ -39,8 +83,168 @@ monitoring_center_deadman_url: https://hc-ping.com/<uuid>
     - zapotocnylubos.monitoring
 ```
 
-Set these in inventory, not as role parameters: the center reads every agent's label and token through `hostvars`,
-so applying with `--limit monitor` still knows the whole fleet.
+Each host needs its own token of at least 32 characters, in Vault:
+
+```sh
+openssl rand -hex 32   # once per host, into vault_monitoring_tokens
+```
+
+A new host's token is accepted once the center has been applied with that host in the inventory, so apply the
+center too when you add a host.
+
+## Options
+
+The ones you are most likely to change. Every option is in [`defaults/main.yml`](defaults/main.yml) and described in
+[`meta/argument_specs.yml`](meta/argument_specs.yml).
+
+| Variable                            | Default     | What it does                                                  |
+| ----------------------------------- | ----------- | ------------------------------------------------------------- |
+| `monitoring_agent`                  | `false`     | Run the agent on this host.                                   |
+| `monitoring_center`                 | `false`     | Run the center on this host.                                  |
+| `monitoring_center_url`             | required    | Where agents push to.                                         |
+| `monitoring_agent_token`            | required    | This host's token. In Vault.                                  |
+| `monitoring_labels`                 | `{}`        | Labels on all of a host's data, such as `project`.            |
+| `monitoring_agent_scrape_targets`   | `[]`        | Your apps' local `/metrics` endpoints.                        |
+| `monitoring_center_bind_address`    | `127.0.0.1` | Where the center publishes Grafana and the ingest port.       |
+| `monitoring_grafana_admin_password` | required    | Grafana's admin password. In Vault.                           |
+| `monitoring_alert_email_to`         | `""`        | Where alert emails go, with the `monitoring_smtp_*` settings. |
+| `monitoring_alert_webhooks`         | `[]`        | Webhook receivers: ntfy, chat bridges, anything.              |
+| `monitoring_center_deadman_url`     | `""`        | A dead-man check the Watchdog pings every minute.             |
+| `monitoring_uptime_checks`          | `[]`        | Gatus endpoints to check from the center.                     |
+| `monitoring_domains`                | `[]`        | Domains whose registration expiry is watched.                 |
+| `monitoring_center_alert_overrides` | `{}`        | Turn off or retune a default alert.                           |
+| `monitoring_metrics_retention`      | `13M`       | How long metrics are kept.                                    |
+| `monitoring_logs_retention`         | `90d`       | How long logs are kept, with `monitoring_logs_max_disk`.      |
+
+## Recipes
+
+**Reach the center over Tailscale.** The center stays on loopback, and Tailscale serves its two ports on the tailnet
+with its own certificate. On the center:
+
+```sh
+tailscale serve --bg --https 8427 http://127.0.0.1:8427   # agents push here
+tailscale serve --bg --https 443 http://127.0.0.1:3000    # Grafana
+```
+
+Agents then use `monitoring_center_url: https://<center>.<tailnet>.ts.net:8427`. Who may reach the center is your
+tailnet's access policy.
+
+**TLS without a VPN.** Give the center a certificate; agents trust a private CA with `monitoring_center_ca_cert`:
+
+```yaml
+monitoring_center_bind_address: 0.0.0.0
+monitoring_center_tls_cert: "{{ lookup('file', 'monitor.crt') }}"
+monitoring_center_tls_key: "{{ vault_monitor_key }}"
+```
+
+A non-loopback address without TLS is refused, unless you set `monitoring_center_allow_plain_http: true` for a home
+LAN.
+
+**Projects in a company.** Label each host, and the overview filters and groups by project:
+
+```yaml
+# group_vars/shop.yml
+monitoring_labels:
+  project: shop
+  environment: production
+```
+
+**Your app's own metrics.** The agent scrapes them on the host itself, so `/metrics` never needs to be public:
+
+```yaml
+monitoring_agent_scrape_targets:
+  - name: shop
+    url: http://127.0.0.1:9100/metrics
+```
+
+**ntfy.** ntfy renders Alertmanager's webhooks with its `alertmanager` template:
+
+```yaml
+monitoring_alert_webhooks:
+  - name: ntfy
+    url: https://ntfy.example.com/alerts?template=alertmanager
+    token: "{{ vault_ntfy_token }}"
+```
+
+**Uptime, certificates and domains.** Checks run from the center, and the center's own ports are always checked:
+
+```yaml
+monitoring_uptime_checks:
+  - name: shop
+    url: https://shop.example.com/health
+    conditions:
+      - "[STATUS] == 200"
+monitoring_domains:
+  - example.com
+```
+
+CertificateExpiring watches every HTTPS check, and DomainExpiring every listed domain.
+
+**Retune or turn off an alert.**
+
+```yaml
+monitoring_center_alert_overrides:
+  DiskFull:
+    threshold: 90
+  NetworkAnomaly:
+    enabled: false
+```
+
+**Your own rules and dashboards.** Rule files are in vmalert's (Prometheus') format. A dashboard goes in the Projects
+folder, or in one you name:
+
+```yaml
+monitoring_center_rules:
+  - files/shop-rules.yml
+monitoring_center_dashboards:
+  - files/shop.json
+  - path: files/billing.json
+    folder: Billing
+```
+
+**Report backups.** Any job writes a file to `/var/lib/monitoring/textfile/`, atomically (write, then rename):
+
+```text
+backup_last_run_timestamp_seconds{backup="db"} 1797510000
+backup_last_success_timestamp_seconds{backup="db"} 1797510000
+backup_last_run_success{backup="db"} 1
+```
+
+BackupFailed fires on a failed run, and BackupMissed when the last success is older than `monitoring_backup_max_age`
+(26 hours).
+
+## What it alerts on
+
+| Alert                                                       | When                                                       |
+| ----------------------------------------------------------- | ---------------------------------------------------------- |
+| HostDown                                                    | an inventory host with the agent sends no metrics for 5 minutes |
+| HeartbeatMissing, DockerHeartbeatMissing                    | a host's journal or Docker logs stop arriving              |
+| DiskFull, DiskFillingUp                                     | over 80 %, or over 50 % and full within a day              |
+| CpuHigh, MemoryHigh                                         | over 90 % for 30 minutes                                   |
+| NetworkAnomaly                                              | outbound traffic 3× the past week's highest; silent the first week |
+| ClockSkew, SystemdUnitFailed, OomKill, ContainerRestarting  | what they say                                              |
+| AgentSendFailing                                            | an agent drops some of its data                            |
+| RebootPending, HeldPackage, UpgradePending, OutdatedService | waiting for a week                                         |
+| BackupFailed, BackupMissed                                  | the backup metrics above                                   |
+| EndpointDown, CertificateExpiring, DomainExpiring           | a check down; under 14 or 30 days left                     |
+| RuleEvaluationFailing, NotificationFailing, IngestStopped   | the center itself                                          |
+| Watchdog                                                    | always, sent only to the dead-man URL                      |
+
+A host that is down mutes its other alerts. Thresholds and durations are in [`files/alerts.yml`](files/alerts.yml).
+
+## Good to know
+
+- **The docker group.** On a host with Docker, Alloy joins the `docker` group to read container logs and metrics,
+  which is root-equivalent. On a host without Docker it runs unprivileged.
+- **When the center is down**, agents keep metrics in a write-ahead log for hours and send them on its return; logs
+  are read again from the journal's and Docker's saved positions, as far back as those keep them.
+- **Log retention on the hosts** (the journal, Docker's capped logs) is your baseline's; the center keeps 90 days.
+- **Grafana's apt key**, shipped with the role, expires on 2027-08-22; a release before then ships the next one.
+- **The admin password** is set by the role whenever the variable changes.
+- **OutdatedService** needs `needrestart` on the host; the role does not install it, since it changes how apt
+  restarts services.
+- **Back up the center** by stopping it and copying `/srv/monitoring/data`: Grafana's settings and Alertmanager's
+  silences live there.
 
 ## Developing
 
@@ -48,7 +252,10 @@ so applying with `--limit monitor` still knows the whole fleet.
 bin/setup                      # the locked tools in .venv and the pinned collections
 .venv/bin/yamllint . && .venv/bin/ansible-lint
 .venv/bin/molecule test        # on a disposable machine with Docker: it applies the role to itself
+bin/dashboards                 # regenerates files/dashboards after editing it
 ```
+
+The design, and what was established while building it, is in [`docs/plan.md`](docs/plan.md).
 
 ## License
 

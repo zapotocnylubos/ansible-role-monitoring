@@ -77,7 +77,7 @@ monitoring_smtp_port: 587
 monitoring_smtp_from: ""
 monitoring_smtp_username: ""
 monitoring_smtp_password: ""
-# Alertmanager webhook receivers, as [{name, url}].
+# Alertmanager webhook receivers, as [{name, url}], with an optional bearer `token` and `send_resolved`.
 monitoring_alert_webhooks: []
 # A URL that alerts when its pings stop (healthchecks.io and the like). The Watchdog pings it every minute.
 monitoring_center_deadman_url: ""
