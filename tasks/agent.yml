@@ -32,7 +32,7 @@
 - name: Pin Alloy's version
   ansible.builtin.copy:
     content: |
-      # {{ ansible_managed }}
+      # Written by the monitoring role.
       Package: alloy
       Pin: version {{ monitoring_alloy_version }}-*
       Pin-Priority: 1001
