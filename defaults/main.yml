@@ -20,7 +20,7 @@ monitoring_agent_token: ""
 monitoring_center_ca_cert: ""
 
 # Grafana Alloy, pinned exactly with an apt preference.
-monitoring_alloy_version: 1.23.0
+monitoring_alloy_version: 1.22.1
 
 # Local Prometheus endpoints to scrape, as [{name, url}], e.g. {name: shop, url: http://127.0.0.1:9100/metrics}.
 monitoring_agent_scrape_targets: []
