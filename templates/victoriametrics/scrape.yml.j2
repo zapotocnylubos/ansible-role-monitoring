@@ -1,0 +1,22 @@
+# {{ ansible_managed }}
+# The center's own services, so their failures are alerts too.
+global:
+  scrape_interval: {{ monitoring_agent_scrape_interval }}
+
+scrape_configs:
+{% for job, target in {
+     'victoriametrics': 'victoriametrics:8428',
+     'victorialogs': 'victorialogs:9428',
+     'vmauth': 'vmauth:8426',
+     'vmalert': 'vmalert:8880',
+     'vmalert-logs': 'vmalert-logs:8880',
+     'alertmanager': 'alertmanager:9093',
+   }.items() %}
+  - job_name: {{ job }}
+    static_configs:
+      - targets:
+          - {{ target }}
+        labels:
+          host: {{ monitoring_host_label | to_json }}
+          component: monitoring-center
+{% endfor %}

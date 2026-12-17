@@ -304,7 +304,7 @@ Expected time on one runner: 8 to 12 minutes, most of it pulling images.
 
 1. **Done.** Scaffold: tooling, CI, release workflow, argument specs, defaults, the asserts, empty scenarios, this plan.
 2. **Done.** Center storage and ingest: VictoriaMetrics, VictoriaLogs, vmauth with forced labels, Grafana with data sources.
-3. Agent: Alloy install and rights, host metrics, journal, container logs, scrape targets, textfile collector, the
+3. **Done.** Agent: Alloy install and rights, host metrics, journal, container logs, scrape targets, textfile collector, the
    H9 timer, heartbeats.
 4. Alerting: vmalert, Alertmanager, the default rules, per-host absence, inhibition, Watchdog to the dead-man URL.
 5. Uptime: Gatus, its alerts, certificate and domain expiry.
@@ -325,6 +325,11 @@ Tried against the pinned images before relying on them:
   victoriametrics container.
 - A numeric `user` without a group runs with group 0, so each service runs as `uid:gid` to read its group-owned
   secrets.
+- vmalert takes one datasource URL, so log rules run in a second vmalert (`vmalert-logs`) that only records each
+  host's heartbeat counts into VictoriaMetrics; every alert is evaluated by the first.
+- vmalert's own remote writes count as `promremotewrite` ingest, so IngestStopped counts vmauth's requests instead.
+- Grafana's apt repository lags GitHub's releases: Alloy 1.23.0 was released but only 1.22.1 was installable.
+- Ubuntu 24.04's Python 3.12 is too old for ansible-core 2.22 on the controller; `bin/setup` gets 3.13 from uv.
 - Grafana 13 runs read-only as 472 with the VictoriaLogs plugin installed at start (`GF_PLUGINS_PREINSTALL_SYNC`),
   which needs grafana.com reachable on the first start.
 

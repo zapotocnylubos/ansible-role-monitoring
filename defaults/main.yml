@@ -56,6 +56,8 @@ monitoring_center_allow_plain_http: false
 # PEM certificate and key for vmauth and Grafana. Empty serves plain HTTP.
 monitoring_center_tls_cert: ""
 monitoring_center_tls_key: ""
+# The address people open Grafana at, linked from alerts. Empty uses the bind address and port.
+monitoring_center_external_url: ""
 # Publish the internal services' UIs on 127.0.0.1, for debugging.
 monitoring_center_publish_internal: false
 
@@ -88,6 +90,8 @@ monitoring_domains: []
 
 # Rules.
 monitoring_backup_max_age: 26h
+# How long a host may send no metrics, or no journal heartbeat, before HostDown or HeartbeatMissing.
+monitoring_center_absence_window: 5m
 monitoring_center_evaluation_interval: 1m
 # Per default alert: {AlertName: {enabled: false}} or {AlertName: {for: 10m, threshold: 85}}.
 monitoring_center_alert_overrides: {}
@@ -117,6 +121,8 @@ monitoring_grafana_environment: {}
 monitoring_victoriametrics_memory_limit: 1g
 monitoring_victorialogs_memory_limit: 1g
 monitoring_vmauth_memory_limit: 128m
+monitoring_vmalert_memory_limit: 256m
+monitoring_alertmanager_memory_limit: 128m
 monitoring_grafana_memory_limit: 512m
 
 # Logs Docker keeps on the host per container, and how long to wait for the stack to be healthy.

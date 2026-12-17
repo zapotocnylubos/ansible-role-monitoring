@@ -1,0 +1,63 @@
+# {{ ansible_managed }}
+global:
+  resolve_timeout: 5m
+{% if _monitoring_email %}
+  smtp_smarthost: {{ (monitoring_smtp_host ~ ':' ~ monitoring_smtp_port) | to_json }}
+  smtp_from: {{ monitoring_smtp_from | to_json }}
+{%   if monitoring_smtp_username %}
+  smtp_auth_username: {{ monitoring_smtp_username | to_json }}
+  smtp_auth_password: {{ monitoring_smtp_password | to_json }}
+{%   endif %}
+{% endif %}
+
+route:
+  receiver: default
+  group_by:
+    - alertname
+    - host
+  group_wait: {{ monitoring_alertmanager_group_wait }}
+  group_interval: {{ monitoring_alertmanager_group_interval }}
+  repeat_interval: {{ monitoring_alertmanager_repeat_interval }}
+  routes:
+    # Pinged every minute; when the pings stop, the outside check alerts.
+    - matchers:
+        - alertname="Watchdog"
+      receiver: {{ 'deadman' if monitoring_center_deadman_url else 'null' }}
+      group_wait: 0s
+      group_interval: 1m
+      repeat_interval: 1m
+    - matchers:
+        - severity="info"
+      receiver: default
+      repeat_interval: 24h
+
+# A host that is down is one alert, not one for each of its checks.
+inhibit_rules:
+  - source_matchers:
+      - alertname="HostDown"
+    target_matchers:
+      - alertname!="HostDown"
+    equal:
+      - host
+
+receivers:
+  - name: default
+{% if _monitoring_email %}
+    email_configs:
+      - to: {{ monitoring_alert_email_to | to_json }}
+        send_resolved: true
+{% endif %}
+{% if monitoring_alert_webhooks %}
+    webhook_configs:
+{%   for hook in monitoring_alert_webhooks %}
+      - url: {{ hook.url | to_json }}
+        send_resolved: {{ hook.send_resolved | default(true) | bool | to_json }}
+{%   endfor %}
+{% endif %}
+  - name: deadman
+{% if monitoring_center_deadman_url %}
+    webhook_configs:
+      - url: {{ monitoring_center_deadman_url | to_json }}
+        send_resolved: false
+{% endif %}
+  - name: "null"

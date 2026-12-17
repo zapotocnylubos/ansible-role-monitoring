@@ -1,0 +1,171 @@
+---
+# The default alerts. Each is tuned or turned off with monitoring_center_alert_overrides, e.g.
+#   {DiskFull: {threshold: 90}, CpuHigh: {enabled: false}}
+# `$threshold` in an expression is replaced by the alert's threshold. Expressions are MetricsQL, where a duration
+# such as 26h is a number of seconds.
+
+# Rendered once per expected host, with monitoring_center_absence_window, in the fleet rules: these set only the
+# rest. HeartbeatMissing is the journal's; DockerHeartbeatMissing below covers the Docker input.
+HostDown:
+  for: 0s
+  severity: critical
+
+HeartbeatMissing:
+  for: 0s
+  severity: critical
+
+DiskFull:
+  expr: >-
+    100 * (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"})
+    > $threshold and node_filesystem_readonly == 0
+  threshold: 80
+  for: 5m
+  severity: warning
+  summary: "{{ $labels.host }}: {{ $labels.mountpoint }} is {{ $value | printf \"%.0f\" }}% full"
+
+DiskFillingUp:
+  expr: >-
+    100 * (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"}) > $threshold
+    and predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"}[6h], 24h) < 0
+    and node_filesystem_readonly == 0
+  threshold: 50
+  for: 1h
+  severity: warning
+  summary: "{{ $labels.host }}: {{ $labels.mountpoint }} will be full within a day"
+
+CpuHigh:
+  expr: 100 * (1 - avg by (host) (rate(node_cpu_seconds_total{mode="idle"}[5m]))) > $threshold
+  threshold: 90
+  for: 30m
+  severity: warning
+  summary: "{{ $labels.host }}: CPU {{ $value | printf \"%.0f\" }}% busy for 30 minutes"
+
+MemoryHigh:
+  expr: 100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > $threshold
+  threshold: 90
+  for: 30m
+  severity: warning
+  summary: "{{ $labels.host }}: memory {{ $value | printf \"%.0f\" }}% used for 30 minutes"
+
+# Outbound traffic far above anything the past week saw, and above a floor in bytes per second. Silent until the
+# interface has about 7 days of history.
+NetworkAnomaly:
+  expr: >-
+    rate(node_network_transmit_bytes_total[15m]) > 3 * max_over_time(rate(node_network_transmit_bytes_total[1h])[7d:1h] offset 1h)
+    and rate(node_network_transmit_bytes_total[15m]) > $threshold
+    and count_over_time(node_network_transmit_bytes_total[7d:1h]) > 160
+  threshold: 1000000
+  for: 15m
+  severity: warning
+  summary: "{{ $labels.host }}: unusual outbound traffic on {{ $labels.device }}"
+
+ClockSkew:
+  expr: node_timex_sync_status == 0 or abs(node_timex_offset_seconds) > $threshold
+  threshold: 0.05
+  for: 10m
+  severity: warning
+  summary: "{{ $labels.host }}: the clock is not synchronised"
+
+SystemdUnitFailed:
+  expr: node_systemd_unit_state{state="failed"} == 1
+  for: 5m
+  severity: warning
+  summary: "{{ $labels.host }}: {{ $labels.name }} failed"
+
+OomKill:
+  expr: increase(node_vmstat_oom_kill[5m]) > 0
+  for: 0s
+  severity: warning
+  summary: "{{ $labels.host }}: the kernel killed a process for lack of memory"
+
+ContainerRestarting:
+  expr: changes(container_start_time_seconds{name!=""}[15m]) > $threshold
+  threshold: 3
+  for: 0s
+  severity: warning
+  summary: "{{ $labels.host }}: container {{ $labels.name }} keeps restarting"
+
+# A total failure stops these metrics too, and HostDown fires instead.
+AgentSendFailing:
+  expr: >-
+    increase(prometheus_remote_storage_samples_failed_total[15m]) > 0
+    or increase(loki_write_dropped_entries_total[15m]) > 0
+  for: 15m
+  severity: warning
+  summary: "{{ $labels.host }}: the agent is failing to send some of its data"
+
+# A Docker host that sent heartbeats in the past day and has stopped.
+DockerHeartbeatMissing:
+  expr: >-
+    max_over_time(monitoring_log_heartbeat_lines{source="docker"}[1d])
+    unless max_over_time(monitoring_log_heartbeat_lines{source="docker"}[5m])
+  for: 0s
+  severity: critical
+  summary: "{{ $labels.host }}: no container logs arrive"
+
+RebootPending:
+  expr: host_reboot_required == 1
+  for: 7d
+  severity: info
+  summary: "{{ $labels.host }}: a reboot has been waiting for a week"
+
+HeldPackage:
+  expr: host_packages_held == 1
+  for: 7d
+  severity: info
+  summary: "{{ $labels.host }}: {{ $labels.package }} has been held for a week"
+
+UpgradePending:
+  expr: host_upgrades_pending == 1
+  for: 7d
+  severity: info
+  summary: "{{ $labels.host }}: an upgrade of {{ $labels.package }} has been waiting for a week"
+
+OutdatedService:
+  expr: host_services_outdated == 1
+  for: 7d
+  severity: info
+  summary: "{{ $labels.host }}: {{ $labels.service }} has run old code for a week"
+
+BackupFailed:
+  expr: backup_last_run_success == 0
+  for: 0s
+  severity: critical
+  summary: "{{ $labels.host }}: backup {{ $labels.job }} failed"
+
+BackupMissed:
+  expr: time() - backup_last_success_timestamp_seconds > $threshold
+  threshold: 26h
+  for: 0s
+  severity: critical
+  summary: "{{ $labels.host }}: backup {{ $labels.job }} has not succeeded in time"
+
+RuleEvaluationFailing:
+  expr: >-
+    increase(vmalert_alerting_rules_errors_total[5m]) > 0
+    or increase(vmalert_recording_rules_errors_total[5m]) > 0
+  for: 5m
+  severity: critical
+  summary: "The monitoring cannot evaluate some of its rules"
+
+NotificationFailing:
+  expr: >-
+    increase(vmalert_alerts_send_errors_total[5m]) > 0
+    or increase(alertmanager_notifications_failed_total[5m]) > 0
+  for: 5m
+  severity: critical
+  summary: "The monitoring cannot send some of its notifications"
+
+# Counted at vmauth, so the center's own writes (vmalert's) do not hide that no agent gets through.
+IngestStopped:
+  expr: sum(rate(vmauth_user_requests_total[5m])) == 0 or absent(vmauth_user_requests_total)
+  for: 10m
+  severity: critical
+  summary: "The monitoring takes in nothing from any agent"
+
+# Always firing, sent to the dead-man URL every minute: when the pings stop, the outside check alerts.
+Watchdog:
+  expr: vector(1)
+  for: 0s
+  severity: none
+  summary: "The monitoring's alert pipeline works"

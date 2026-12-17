@@ -22,9 +22,9 @@
         containers: "{{ verify_ps.stdout_lines | map('from_json') | list }}"
       ansible.builtin.assert:
         that:
-          - containers | length == 4
-          - containers | selectattr('State', 'equalto', 'running') | list | length == 4
-          - containers | selectattr('Health', 'equalto', 'healthy') | list | length == 3
+          - containers | length == 7
+          - containers | selectattr('State', 'equalto', 'running') | list | length == 7
+          - containers | selectattr('Health', 'equalto', 'healthy') | list | length == 6
         fail_msg: "{{ containers | items2dict(key_name='Service', value_name='Status') | to_json }}"
 
     - name: Push a metric that claims to be another host
@@ -135,6 +135,63 @@
         - {what: a center container's log, query: 'host:="{{ label }}" compose_project:=monitoring'}
       loop_control:
         label: "{{ item.what }}"
+
+    - name: Every rule loads and evaluates without an error
+      ansible.builtin.command: "{{ in_center }} http://{{ item }}:8880/api/v1/rules"
+      register: verify_rules
+      changed_when: false
+      failed_when: >-
+        verify_rules.rc != 0
+        or (verify_rules.stdout | from_json).data.groups | length == 0
+        or (verify_rules.stdout | from_json).data.groups | map(attribute='rules') | flatten
+           | rejectattr('health', 'equalto', 'ok') | list | length > 0
+      loop:
+        - vmalert
+        - vmalert-logs
+
+    - name: The heartbeats of both log inputs are recorded for this host
+      ansible.builtin.command: >-
+        {{ in_center }} 'http://127.0.0.1:8428/api/v1/query?query={{
+        ('count by (source) (last_over_time(monitoring_log_heartbeat_lines{host="' ~ label ~ '"}[5m]))') | urlencode }}'
+      register: verify_heartbeats
+      until: (verify_heartbeats.stdout | from_json).data.result | map(attribute='metric.source') | sort == ['docker', 'journal']
+      retries: 30
+      delay: 5
+      changed_when: false
+
+    - name: Report a backup that failed long ago
+      ansible.builtin.copy:
+        content: |
+          backup_last_run_timestamp_seconds{job="molecule"} 1000000000
+          backup_last_success_timestamp_seconds{job="molecule"} 1000000000
+          backup_last_run_success{job="molecule"} 0
+        dest: /var/lib/monitoring/textfile/backup-molecule.prom
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Watchdog, BackupFailed and BackupMissed fire, and HostDown does not
+      ansible.builtin.uri:
+        url: http://127.0.0.1:9093/api/v2/alerts?active=true
+        return_content: true
+      register: verify_alerts
+      until: >-
+        verify_alerts.json | map(attribute='labels.alertname') | intersect(['Watchdog', 'BackupFailed', 'BackupMissed'])
+        | length == 3
+      retries: 30
+      delay: 5
+      failed_when: "'HostDown' in verify_alerts.json | map(attribute='labels.alertname')"
+
+    - name: Alertmanager delivered the Watchdog to the dead-man URL, and the backup alerts to the webhook
+      ansible.builtin.slurp:
+        src: /var/tmp/monitoring-webhook.jsonl
+      register: verify_webhook
+      until: >-
+        verify_webhook.content is defined
+        and ((verify_webhook.content | b64decode).splitlines() | map('from_json') | map(attribute='path') | unique | sort)
+            == ['/alerts', '/deadman']
+      retries: 30
+      delay: 5
 
     - name: Grafana's data sources are healthy
       ansible.builtin.uri:

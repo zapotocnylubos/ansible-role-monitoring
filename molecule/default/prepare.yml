@@ -1,0 +1,21 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Copy the stub webhook receiver
+      ansible.builtin.copy:
+        src: ../agent-only/stub.py
+        dest: /usr/local/lib/monitoring-stub.py
+        owner: root
+        group: root
+        mode: "0644"
+
+    # On every address, so that Alertmanager's container reaches it through host-gateway.
+    - name: Run the stub webhook receiver
+      ansible.builtin.command: >-
+        systemd-run --unit=monitoring-webhook-stub --property=Restart=always
+        /usr/bin/python3 -I /usr/local/lib/monitoring-stub.py 18999 /var/tmp/monitoring-webhook.jsonl 0.0.0.0
+      args:
+        creates: /run/systemd/transient/monitoring-webhook-stub.service

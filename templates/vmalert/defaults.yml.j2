@@ -1,0 +1,14 @@
+# {{ ansible_managed }}
+# The default alerts, from the role's files/alerts.yml with monitoring_center_alert_overrides merged in.
+groups:
+  - name: monitoring-defaults
+    rules:
+{% for name, alert in _monitoring_alerts.items() if alert.expr is defined and alert.enabled | default(true) | bool %}
+      - alert: {{ name }}
+        expr: {{ alert.expr | replace('$threshold', alert.threshold | default('') | string) | to_json }}
+        for: {{ alert.for }}
+        labels:
+          severity: {{ alert.severity }}
+        annotations:
+          summary: {{ alert.summary | to_json }}
+{% endfor %}

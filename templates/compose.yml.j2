@@ -19,13 +19,17 @@ services:
     <<: *hardening
     image: {{ monitoring_victoriametrics_image }}
     user: "{{ _monitoring_uid.victoriametrics }}:{{ _monitoring_uid.victoriametrics }}"
+    labels:
+      config_hash: "{{ _monitoring_config_hash.victoriametrics }}"
     command:
       - -storageDataPath=/storage
       - -retentionPeriod={{ monitoring_metrics_retention }}
       - -storage.minFreeDiskSpaceBytes={{ monitoring_metrics_min_free_disk }}
       - -httpListenAddr=:8428
+      - -promscrape.config=/etc/victoriametrics/scrape.yml
     volumes:
       - ./data/victoriametrics:/storage
+      - ./config/victoriametrics:/etc/victoriametrics:ro
 {% if monitoring_center_publish_internal %}
     ports:
       - 127.0.0.1:8428:8428
@@ -110,6 +114,119 @@ services:
         limits:
           memory: {{ monitoring_vmauth_memory_limit }}
 
+  # Evaluates every alert. Its state is written to VictoriaMetrics and read back, so a restart keeps each `for`.
+  vmalert:
+    <<: *hardening
+    image: {{ monitoring_vmalert_image }}
+    user: "{{ _monitoring_uid.vmalert }}:{{ _monitoring_uid.vmalert }}"
+    labels:
+      config_hash: "{{ _monitoring_config_hash.vmalert }}"
+    command:
+      - -datasource.url=http://victoriametrics:8428
+      - -remoteWrite.url=http://victoriametrics:8428
+      - -remoteRead.url=http://victoriametrics:8428
+      - -notifier.url=http://alertmanager:9093
+      - -rule=/etc/vmalert/rules/*.yml
+      - -evaluationInterval={{ monitoring_center_evaluation_interval }}
+      - -external.url={{ _monitoring_external_url }}
+    volumes:
+      - ./config/vmalert:/etc/vmalert/rules:ro
+{% if monitoring_center_publish_internal %}
+    ports:
+      - 127.0.0.1:8880:8880
+{% endif %}
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - -qO-
+        - http://127.0.0.1:8880/health
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+    depends_on:
+      victoriametrics:
+        condition: service_healthy
+      alertmanager:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: {{ monitoring_vmalert_memory_limit }}
+
+  # Only records each host's heartbeat lines from VictoriaLogs into VictoriaMetrics; vmalert alerts on them.
+  vmalert-logs:
+    <<: *hardening
+    image: {{ monitoring_vmalert_image }}
+    user: "{{ _monitoring_uid.vmalert }}:{{ _monitoring_uid.vmalert }}"
+    labels:
+      config_hash: "{{ _monitoring_config_hash.vmalert_logs }}"
+    command:
+      - -datasource.url=http://victorialogs:9428
+      - -remoteWrite.url=http://victoriametrics:8428
+      - -rule=/etc/vmalert/rules/*.yml
+      - -rule.defaultRuleType=vlogs
+      - -evaluationInterval={{ monitoring_center_evaluation_interval }}
+    volumes:
+      - ./config/vmalert-logs:/etc/vmalert/rules:ro
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - -qO-
+        - http://127.0.0.1:8880/health
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+    depends_on:
+      victoriametrics:
+        condition: service_healthy
+      victorialogs:
+        condition: service_started
+    deploy:
+      resources:
+        limits:
+          memory: {{ monitoring_vmalert_memory_limit }}
+
+  alertmanager:
+    <<: *hardening
+    image: {{ monitoring_alertmanager_image }}
+    user: "{{ _monitoring_uid.alertmanager }}:{{ _monitoring_uid.alertmanager }}"
+    labels:
+      config_hash: "{{ _monitoring_config_hash.alertmanager }}"
+    command:
+      - --config.file=/run/secrets/alertmanager-config
+      - --storage.path=/alertmanager
+      - --web.external-url={{ _monitoring_external_url }}
+      - --cluster.listen-address=
+    volumes:
+      - ./data/alertmanager:/alertmanager
+    secrets:
+      - alertmanager-config
+    # Lets a webhook reach a service on the center's host, such as a local ntfy.
+    extra_hosts:
+      - host.docker.internal:host-gateway
+{% if monitoring_center_publish_internal %}
+    ports:
+      - 127.0.0.1:9093:9093
+{% endif %}
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - -qO-
+        - http://127.0.0.1:9093/-/healthy
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          memory: {{ monitoring_alertmanager_memory_limit }}
+
   grafana:
     <<: *hardening
     image: {{ monitoring_grafana_image }}
@@ -180,6 +297,8 @@ secrets:
     file: ./secrets/vmauth-config.yml
   grafana-admin-password:
     file: ./secrets/grafana-admin-password
+  alertmanager-config:
+    file: ./secrets/alertmanager.yml
 {% if _monitoring_center_tls %}
   vmauth-tls-cert:
     file: ./secrets/vmauth-tls.crt

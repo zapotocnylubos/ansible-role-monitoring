@@ -23,6 +23,13 @@
       {{ _monitoring_agents | rejectattr('token', 'match', '^.{32,}$') | map(attribute='inventory_name') | join(', ') }}
     quiet: true
 
+- name: Warn that alerts go nowhere
+  when: not _monitoring_email | bool and monitoring_alert_webhooks | length == 0
+  ansible.builtin.debug:
+    msg: >-
+      Neither monitoring_alert_email_to nor monitoring_alert_webhooks is set: alerts are shown in Grafana and
+      Alertmanager only, and nobody is notified.
+
 - name: Warn that nothing watches the monitoring
   when: monitoring_center_deadman_url | length == 0
   ansible.builtin.debug:
@@ -42,6 +49,12 @@
       mode: "0750"
     - path: config/grafana/provisioning/datasources
       mode: "0755"
+    - path: config/victoriametrics
+      mode: "0755"
+    - path: config/vmalert
+      mode: "0755"
+    - path: config/vmalert-logs
+      mode: "0755"
     - path: secrets
       mode: "0755"
     - path: data
@@ -55,6 +68,9 @@
       mode: "0750"
     - path: data/grafana
       owner: "{{ _monitoring_uid.grafana }}"
+      mode: "0750"
+    - path: data/alertmanager
+      owner: "{{ _monitoring_uid.alertmanager }}"
       mode: "0750"
   loop_control:
     label: "{{ monitoring_center_dir }}/{{ item.path }}"
@@ -72,6 +88,8 @@
     {{ [
          {'name': 'vmauth-config.yml', 'group': _monitoring_uid.vmauth, 'content': lookup('ansible.builtin.template', 'vmauth.yml.j2')},
          {'name': 'grafana-admin-password', 'group': _monitoring_uid.grafana, 'content': monitoring_grafana_admin_password},
+         {'name': 'alertmanager.yml', 'group': _monitoring_uid.alertmanager,
+          'content': lookup('ansible.builtin.template', 'alertmanager/alertmanager.yml.j2')},
        ]
        + ([
          {'name': 'vmauth-tls.crt', 'group': _monitoring_uid.vmauth, 'content': monitoring_center_tls_cert},
@@ -100,6 +118,57 @@
   ansible.builtin.template:
     src: grafana/datasources.yml.j2
     dest: "{{ monitoring_center_dir }}/config/grafana/provisioning/datasources/monitoring.yml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Write the scrape config of the center's own services
+  ansible.builtin.template:
+    src: victoriametrics/scrape.yml.j2
+    dest: "{{ monitoring_center_dir }}/config/victoriametrics/scrape.yml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Write the alert rules
+  ansible.builtin.template:
+    src: vmalert/{{ item }}.yml.j2
+    dest: "{{ monitoring_center_dir }}/config/vmalert/monitoring-{{ item }}.yml"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - fleet
+    - defaults
+
+- name: Write the user's alert rules
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ monitoring_center_dir }}/config/vmalert/user-{{ item | basename | regex_replace('\\.ya?ml$', '') }}.yml"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ monitoring_center_rules }}"
+
+- name: Find the rule files on the host
+  ansible.builtin.find:
+    paths: "{{ monitoring_center_dir }}/config/vmalert"
+    patterns: user-*.yml
+  register: monitoring_center_rule_files
+
+- name: Remove the user's rule files no longer configured
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{ monitoring_center_rule_files.files | map(attribute='path')
+       | difference(monitoring_center_rules | map('basename') | map('regex_replace', '\\.ya?ml$', '')
+                    | map('regex_replace', '^(.*)$', monitoring_center_dir ~ '/config/vmalert/user-\\1.yml') | list) }}
+
+- name: Write the heartbeat recording rules
+  ansible.builtin.template:
+    src: vmalert/heartbeats.yml.j2
+    dest: "{{ monitoring_center_dir }}/config/vmalert-logs/monitoring-heartbeats.yml"
     owner: root
     group: root
     mode: "0644"

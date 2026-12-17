@@ -15,3 +15,9 @@
       ansible.builtin.file:
         path: /srv/monitoring
         state: absent
+
+    - name: Stop the stub webhook receiver
+      ansible.builtin.systemd_service:
+        name: monitoring-webhook-stub
+        state: stopped
+      failed_when: false

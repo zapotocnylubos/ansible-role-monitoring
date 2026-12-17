@@ -26,6 +26,8 @@ _monitoring_uid:
   victoriametrics: 65534
   victorialogs: 65534
   vmauth: 65534
+  vmalert: 65534
+  alertmanager: 65534
   grafana: 472
 
 # What an agent token may reach: pushes only, never a query.
@@ -41,6 +43,15 @@ _monitoring_ingest_routes:
       - /insert/loki/api/v1/push
 
 _monitoring_grafana_scheme: "{{ 'https' if _monitoring_center_tls | bool else 'http' }}"
+_monitoring_external_url: >-
+  {{ monitoring_center_external_url if monitoring_center_external_url | length > 0 else
+     _monitoring_grafana_scheme ~ '://' ~ monitoring_center_bind_address ~ ':' ~ monitoring_center_grafana_port }}
+
+# The default alerts with the user's overrides merged in.
+_monitoring_alerts: >-
+  {{ lookup('ansible.builtin.file', 'alerts.yml') | from_yaml
+     | combine({'BackupMissed': {'threshold': monitoring_backup_max_age}}, recursive=true)
+     | combine(monitoring_center_alert_overrides, recursive=true) }}
 
 # Each service carries the checksum of its configuration, so Compose recreates exactly the ones that changed.
 _monitoring_config_hash:
@@ -49,6 +60,13 @@ _monitoring_config_hash:
     {{ (lookup('ansible.builtin.template', 'grafana/datasources.yml.j2')
         ~ monitoring_grafana_admin_password ~ monitoring_center_tls_cert ~ monitoring_center_tls_key) | hash('sha256') }}
   tls: "{{ (monitoring_center_tls_cert ~ monitoring_center_tls_key) | hash('sha256') }}"
+  victoriametrics: "{{ lookup('ansible.builtin.template', 'victoriametrics/scrape.yml.j2') | hash('sha256') }}"
+  vmalert: >-
+    {{ (lookup('ansible.builtin.template', 'vmalert/fleet.yml.j2')
+        ~ lookup('ansible.builtin.template', 'vmalert/defaults.yml.j2')
+        ~ (monitoring_center_rules | map('ansible.builtin.file') | join)) | hash('sha256') }}
+  vmalert_logs: "{{ lookup('ansible.builtin.template', 'vmalert/heartbeats.yml.j2') | hash('sha256') }}"
+  alertmanager: "{{ lookup('ansible.builtin.template', 'alertmanager/alertmanager.yml.j2') | hash('sha256') }}"
 
 # The agent collects from Docker when told to, or when its socket exists (set by the agent's tasks).
 _monitoring_agent_docker: >-

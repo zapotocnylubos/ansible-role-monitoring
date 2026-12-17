@@ -83,6 +83,9 @@ argument_specs:
         type: str
         no_log: true
         description: The certificate's PEM private key.
+      monitoring_center_external_url:
+        type: str
+        description: The address people open Grafana at, linked from alerts. Empty uses the bind address and port.
       monitoring_center_publish_internal:
         type: bool
         description: Publish the internal services' UIs on 127.0.0.1.
@@ -143,6 +146,9 @@ argument_specs:
       monitoring_backup_max_age:
         type: str
         description: How old the last backup may be before BackupMissed fires.
+      monitoring_center_absence_window:
+        type: str
+        description: How long a host may send no metrics, or no journal heartbeat, before HostDown or HeartbeatMissing.
       monitoring_center_evaluation_interval:
         type: str
         description: How often vmalert evaluates the rules.
@@ -202,6 +208,12 @@ argument_specs:
       monitoring_vmauth_memory_limit:
         type: str
         description: vmauth's memory limit.
+      monitoring_vmalert_memory_limit:
+        type: str
+        description: The memory limit of each vmalert.
+      monitoring_alertmanager_memory_limit:
+        type: str
+        description: Alertmanager's memory limit.
       monitoring_grafana_memory_limit:
         type: str
         description: Grafana's memory limit.

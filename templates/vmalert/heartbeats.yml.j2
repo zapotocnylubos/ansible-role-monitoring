@@ -1,0 +1,9 @@
+# {{ ansible_managed }}
+# Counts each host's heartbeat lines per log input and records them in VictoriaMetrics, where vmalert alerts on a
+# missing one. Log silence is judged outside the log store, so a stalled store cannot hide it.
+groups:
+  - name: monitoring-heartbeats
+    type: vlogs
+    rules:
+      - record: monitoring_log_heartbeat_lines
+        expr: '(unit:="monitoring-heartbeat.service" OR compose_service:="heartbeat") | stats by (host, source) count() as lines'
