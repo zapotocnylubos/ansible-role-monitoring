@@ -20,3 +20,32 @@ _monitoring_center_tls: "{{ (monitoring_center_tls_cert | length > 0) and (monit
 _monitoring_email: "{{ monitoring_alert_email_to | length > 0 }}"
 
 _monitoring_textfile_dir: /var/lib/monitoring/textfile
+
+# The uid each center service runs as; its data and secrets are owned by it.
+_monitoring_uid:
+  victoriametrics: 65534
+  victorialogs: 65534
+  vmauth: 65534
+  grafana: 472
+
+# What an agent token may reach: pushes only, never a query.
+_monitoring_ingest_routes:
+  - backend: http://victoriametrics:8428/
+    force: extra_label
+    paths:
+      - /api/v1/write
+      - /api/v1/import/prometheus
+  - backend: http://victorialogs:9428/
+    force: extra_fields
+    paths:
+      - /insert/loki/api/v1/push
+
+_monitoring_grafana_scheme: "{{ 'https' if _monitoring_center_tls | bool else 'http' }}"
+
+# Each service carries the checksum of its configuration, so Compose recreates exactly the ones that changed.
+_monitoring_config_hash:
+  vmauth: "{{ lookup('ansible.builtin.template', 'vmauth.yml.j2') | hash('sha256') }}"
+  grafana: >-
+    {{ (lookup('ansible.builtin.template', 'grafana/datasources.yml.j2')
+        ~ monitoring_grafana_admin_password ~ monitoring_center_tls_cert ~ monitoring_center_tls_key) | hash('sha256') }}
+  tls: "{{ (monitoring_center_tls_cert ~ monitoring_center_tls_key) | hash('sha256') }}"

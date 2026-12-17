@@ -1,0 +1,192 @@
+# {{ ansible_managed }}
+name: {{ monitoring_center_project_name }}
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: {{ monitoring_log_max_size }}
+      max-file: "{{ monitoring_log_max_file }}"
+
+services:
+  victoriametrics:
+    <<: *hardening
+    image: {{ monitoring_victoriametrics_image }}
+    user: "{{ _monitoring_uid.victoriametrics }}:{{ _monitoring_uid.victoriametrics }}"
+    command:
+      - -storageDataPath=/storage
+      - -retentionPeriod={{ monitoring_metrics_retention }}
+      - -storage.minFreeDiskSpaceBytes={{ monitoring_metrics_min_free_disk }}
+      - -httpListenAddr=:8428
+    volumes:
+      - ./data/victoriametrics:/storage
+{% if monitoring_center_publish_internal %}
+    ports:
+      - 127.0.0.1:8428:8428
+{% endif %}
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - -qO-
+        - http://127.0.0.1:8428/health
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: {{ monitoring_victoriametrics_memory_limit }}
+
+  # The image has no shell or wget, so the role checks its /health from the victoriametrics container.
+  victorialogs:
+    <<: *hardening
+    image: {{ monitoring_victorialogs_image }}
+    user: "{{ _monitoring_uid.victorialogs }}:{{ _monitoring_uid.victorialogs }}"
+    command:
+      - -storageDataPath=/storage
+      - -retentionPeriod={{ monitoring_logs_retention }}
+      - -retention.maxDiskSpaceUsageBytes={{ monitoring_logs_max_disk }}
+      - -httpListenAddr=:9428
+    volumes:
+      - ./data/victorialogs:/storage
+{% if monitoring_center_publish_internal %}
+    ports:
+      - 127.0.0.1:9428:9428
+{% endif %}
+    deploy:
+      resources:
+        limits:
+          memory: {{ monitoring_victorialogs_memory_limit }}
+
+  # The only way in for agents. /health and /metrics are on the internal port, which is not published.
+  vmauth:
+    <<: *hardening
+    image: {{ monitoring_vmauth_image }}
+    user: "{{ _monitoring_uid.vmauth }}:{{ _monitoring_uid.vmauth }}"
+    labels:
+      config_hash: "{{ _monitoring_config_hash.vmauth }}-{{ _monitoring_config_hash.tls }}"
+    command:
+      - -auth.config=/run/secrets/vmauth-config
+      - -httpListenAddr=:8427
+      - -httpInternalListenAddr=:8426
+{% if _monitoring_center_tls %}
+      - -tls
+      - -tlsCertFile=/run/secrets/vmauth-tls-cert
+      - -tlsKeyFile=/run/secrets/vmauth-tls-key
+{% endif %}
+    secrets:
+      - vmauth-config
+{% if _monitoring_center_tls %}
+      - vmauth-tls-cert
+      - vmauth-tls-key
+{% endif %}
+    ports:
+      - "{{ monitoring_center_bind_address }}:{{ monitoring_center_ingest_port }}:8427"
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - -qO-
+        - http://127.0.0.1:8426/health
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+    depends_on:
+      victoriametrics:
+        condition: service_healthy
+      victorialogs:
+        condition: service_started
+    deploy:
+      resources:
+        limits:
+          memory: {{ monitoring_vmauth_memory_limit }}
+
+  grafana:
+    <<: *hardening
+    image: {{ monitoring_grafana_image }}
+    user: "{{ _monitoring_uid.grafana }}:{{ _monitoring_uid.grafana }}"
+    labels:
+      config_hash: "{{ _monitoring_config_hash.grafana }}"
+    tmpfs:
+      - /tmp
+    # A $ is written as $$, which Compose would otherwise substitute.
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana-admin-password
+      GF_PLUGINS_PREINSTALL_SYNC: victoriametrics-logs-datasource@{{ monitoring_victorialogs_datasource_version | regex_replace('^v', '') }}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+{% if _monitoring_center_tls %}
+      GF_SERVER_PROTOCOL: https
+      GF_SERVER_CERT_FILE: /run/secrets/grafana-tls-cert
+      GF_SERVER_CERT_KEY: /run/secrets/grafana-tls-key
+{% endif %}
+{% for key, value in monitoring_grafana_environment.items() %}
+      {{ key }}: {{ value | string | replace('$', '$$') | to_json }}
+{% endfor %}
+    volumes:
+      - ./data/grafana:/var/lib/grafana
+      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
+    secrets:
+      - grafana-admin-password
+{% if _monitoring_center_tls %}
+      - grafana-tls-cert
+      - grafana-tls-key
+{% endif %}
+    ports:
+      - "{{ monitoring_center_bind_address }}:{{ monitoring_center_grafana_port }}:3000"
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - -qO-
+{% if _monitoring_center_tls %}
+        - --no-check-certificate
+{% endif %}
+        - {{ _monitoring_grafana_scheme }}://127.0.0.1:3000/api/health
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      # The first start downloads the VictoriaLogs plugin and migrates the database.
+      start_period: 60s
+    depends_on:
+      victoriametrics:
+        condition: service_healthy
+      victorialogs:
+        condition: service_started
+    deploy:
+      resources:
+        limits:
+          memory: {{ monitoring_grafana_memory_limit }}
+
+networks:
+  default:
+    name: {{ monitoring_center_project_name }}
+
+# Mounted with their host ownership: each is readable by root and the group of the service that reads it.
+secrets:
+  vmauth-config:
+    file: ./secrets/vmauth-config.yml
+  grafana-admin-password:
+    file: ./secrets/grafana-admin-password
+{% if _monitoring_center_tls %}
+  vmauth-tls-cert:
+    file: ./secrets/vmauth-tls.crt
+  vmauth-tls-key:
+    file: ./secrets/vmauth-tls.key
+  grafana-tls-cert:
+    file: ./secrets/grafana-tls.crt
+  grafana-tls-key:
+    file: ./secrets/grafana-tls.key
+{% endif %}

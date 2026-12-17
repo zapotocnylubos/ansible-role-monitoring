@@ -2,8 +2,8 @@
 
 [![CI](https://github.com/zapotocnylubos/ansible-role-monitoring/actions/workflows/ci.yml/badge.svg)](https://github.com/zapotocnylubos/ansible-role-monitoring/actions/workflows/ci.yml)
 
-> **In development.** Nothing runs yet beyond the checks of your settings. The design and the milestones are in
-> [`docs/plan.md`](docs/plan.md).
+> **In development.** The center stores metrics and logs and shows them in Grafana; the agent, the alerts, the uptime
+> checks and the dashboards are not written yet. The design and the milestones are in [`docs/plan.md`](docs/plan.md).
 
 One place to see every machine's metrics and logs, and alerts when something is wrong, from the first apply, without
 writing rules. For a homelab of three machines or a company's servers.

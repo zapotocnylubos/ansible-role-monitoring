@@ -109,6 +109,16 @@ monitoring_gatus_image: ghcr.io/twin/gatus:v5.38.0
 monitoring_grafana_image: grafana/grafana:13.3.3
 monitoring_victorialogs_datasource_version: v0.36.1
 
+# Grafana. The VictoriaLogs plugin is downloaded from grafana.com when Grafana starts.
+# Extra GF_* settings, e.g. {GF_SERVER_ROOT_URL: https://grafana.example.com}.
+monitoring_grafana_environment: {}
+
+# Memory limits per service.
+monitoring_victoriametrics_memory_limit: 1g
+monitoring_victorialogs_memory_limit: 1g
+monitoring_vmauth_memory_limit: 128m
+monitoring_grafana_memory_limit: 512m
+
 # Logs Docker keeps on the host per container, and how long to wait for the stack to be healthy.
 monitoring_log_max_size: 10m
 monitoring_log_max_file: 3

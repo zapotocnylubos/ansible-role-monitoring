@@ -190,6 +190,21 @@ argument_specs:
       monitoring_victorialogs_datasource_version:
         type: str
         description: The VictoriaLogs Grafana data source plugin's version.
+      monitoring_grafana_environment:
+        type: dict
+        description: Extra GF_* environment settings for Grafana.
+      monitoring_victoriametrics_memory_limit:
+        type: str
+        description: VictoriaMetrics' memory limit.
+      monitoring_victorialogs_memory_limit:
+        type: str
+        description: VictoriaLogs' memory limit.
+      monitoring_vmauth_memory_limit:
+        type: str
+        description: vmauth's memory limit.
+      monitoring_grafana_memory_limit:
+        type: str
+        description: Grafana's memory limit.
       monitoring_log_max_size:
         type: str
         description: The size of each container log file Docker keeps.

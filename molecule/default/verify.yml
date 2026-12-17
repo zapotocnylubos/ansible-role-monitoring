@@ -4,7 +4,105 @@
   hosts: all
   become: true
   gather_facts: false
+  vars:
+    center_dir: /srv/monitoring
+    ingest: http://127.0.0.1:8427
+    grafana: http://127.0.0.1:3000
+    label: "{{ inventory_hostname }}"
+    # Run inside the victoriametrics container, the one with wget on the stack's network.
+    in_center: docker compose --project-directory {{ center_dir }} exec -T victoriametrics wget -qO-
   tasks:
-    - name: Nothing to verify until the center runs
-      ansible.builtin.debug:
-        msg: Milestone 2 adds the first checks.
+    - name: List the center's containers
+      ansible.builtin.command: docker compose --project-directory {{ center_dir }} ps --all --format json
+      register: verify_ps
+      changed_when: false
+
+    - name: Every service is running, and healthy where it has a health check
+      vars:
+        containers: "{{ verify_ps.stdout_lines | map('from_json') | list }}"
+      ansible.builtin.assert:
+        that:
+          - containers | length == 4
+          - containers | selectattr('State', 'equalto', 'running') | list | length == 4
+          - containers | selectattr('Health', 'equalto', 'healthy') | list | length == 3
+        fail_msg: "{{ containers | items2dict(key_name='Service', value_name='Status') | to_json }}"
+
+    - name: Push a metric that claims to be another host
+      ansible.builtin.uri:
+        url: "{{ ingest }}/api/v1/import/prometheus?extra_label=host=intruder"
+        method: POST
+        headers:
+          Authorization: Bearer {{ monitoring_agent_token }}
+        body: 'molecule_probe{host="intruder"} 1'
+        status_code: 204
+
+    - name: Push a log line that claims to be another host
+      ansible.builtin.uri:
+        url: "{{ ingest }}/insert/loki/api/v1/push?extra_fields=host=intruder"
+        method: POST
+        headers:
+          Authorization: Bearer {{ monitoring_agent_token }}
+          VL-Extra-Fields: host=intruder
+        body_format: json
+        # Built as a string: Loki's JSON wants the timestamp quoted, and Ansible would make it a number.
+        body: >-
+          {{ {'streams': [{'stream': {'host': 'intruder', 'unit': 'molecule'},
+                           'values': [[(now(utc=true).timestamp() * 1000000000) | int | string, 'molecule probe line']]}]}
+             | to_json }}
+        status_code: 204
+
+    - name: A wrong token is refused
+      ansible.builtin.uri:
+        url: "{{ ingest }}/api/v1/import/prometheus"
+        method: POST
+        headers:
+          Authorization: Bearer wrong-token-wrong-token-wrong-token
+        body: molecule_probe 1
+        status_code: 401
+
+    - name: A token cannot query
+      ansible.builtin.uri:
+        url: "{{ ingest }}/{{ item }}"
+        headers:
+          Authorization: Bearer {{ monitoring_agent_token }}
+        status_code: [400, 401, 403, 404]
+      loop:
+        - api/v1/query?query=up
+        - select/logsql/query?query=*
+
+    - name: The metric is stored with the pushing host's label
+      ansible.builtin.command: "{{ in_center }} 'http://127.0.0.1:8428/api/v1/export?match[]=molecule_probe'"
+      register: verify_metric
+      until: verify_metric.stdout | length > 0
+      retries: 10
+      delay: 2
+      changed_when: false
+      failed_when: >-
+        verify_metric.rc != 0
+        or (verify_metric.stdout | length > 0
+            and (verify_metric.stdout_lines | map('from_json') | map(attribute='metric.host') | unique | list) != [label])
+
+    - name: The log line is stored with the pushing host's label
+      ansible.builtin.command: "{{ in_center }} 'http://victorialogs:9428/select/logsql/query?query=unit:molecule'"
+      register: verify_log
+      until: verify_log.stdout | length > 0
+      retries: 10
+      delay: 2
+      changed_when: false
+      failed_when: >-
+        verify_log.rc != 0
+        or (verify_log.stdout | length > 0
+            and (verify_log.stdout_lines | map('from_json') | map(attribute='host') | unique | list) != [label])
+
+    - name: Grafana's data sources are healthy
+      ansible.builtin.uri:
+        url: "{{ grafana }}/api/datasources/uid/{{ item }}/health"
+        url_username: admin
+        url_password: "{{ monitoring_grafana_admin_password }}"
+        force_basic_auth: true
+        return_content: true
+      register: verify_datasource
+      failed_when: verify_datasource.json.status | default('') != 'OK'
+      loop:
+        - victoriametrics
+        - victorialogs
