@@ -147,7 +147,19 @@
       docker compose --project-directory {{ monitoring_center_dir }}
       exec -T grafana grafana cli --homepath /usr/share/grafana admin reset-admin-password --password-from-stdin
     stdin: "{{ monitoring_grafana_admin_password }}"
+    stdin_add_newline: false
   no_log: true
+  register: monitoring_grafana_password_reset
   changed_when: true
+  failed_when: false
+
+# The reset above hides its result, which holds the password; its error output does not.
+- name: Check that Grafana took the admin password
+  when: monitoring_grafana_password_reset is not skipped
+  ansible.builtin.assert:
+    that:
+      - monitoring_grafana_password_reset.rc == 0
+    fail_msg: "Grafana refused the admin password: {{ monitoring_grafana_password_reset.stderr | default('') }}"
+    quiet: true
 
 # Milestone 4: vmalert, Alertmanager, the rules. Milestone 5: Gatus. Milestone 6: dashboards.
