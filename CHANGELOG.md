@@ -1,11 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 (2026-12-17)
 
 - An agent on every host: Grafana Alloy 1.22.1 sends host and container metrics, the journal, container logs and
   apps' own `/metrics`, with a token derived from one fleet secret.
 - A center on Docker Compose: VictoriaMetrics, VictoriaLogs, vmauth, vmalert, Alertmanager, Gatus and Grafana 13,
   with dashboards and 26 default alerts, including a host or log pipeline going silent and the center itself.
+  A new center waits a whole window before reporting a host down.
 - `monitoring_logs` and `monitoring_uptime` leave logs or uptime checks out; without both the center is five
   containers.
 - TLS on the ingest port and Grafana, agent removal, Renovate for every pinned version.
