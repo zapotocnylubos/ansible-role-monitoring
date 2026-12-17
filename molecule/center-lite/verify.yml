@@ -1,0 +1,126 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    center_dir: /srv/monitoring
+    ingest: http://127.0.0.1:8427
+    grafana: http://127.0.0.1:3000
+    label: "{{ inventory_hostname }}"
+    in_center: docker compose --project-directory {{ center_dir }} exec -T victoriametrics wget -qO-
+  tasks:
+    - name: List the center's containers
+      ansible.builtin.command: docker compose --project-directory {{ center_dir }} ps --all --format json
+      register: verify_ps
+      changed_when: false
+
+    - name: Only the five core services run, all healthy
+      vars:
+        containers: "{{ verify_ps.stdout_lines | map('from_json') | list }}"
+      ansible.builtin.assert:
+        that:
+          - containers | map(attribute='Service') | sort == ['alertmanager', 'grafana', 'victoriametrics', 'vmalert', 'vmauth']
+          - containers | selectattr('Health', 'equalto', 'healthy') | list | length == 5
+        fail_msg: "{{ containers | items2dict(key_name='Service', value_name='Status') | to_json }}"
+
+    - name: Read the token the agent pushes with
+      ansible.builtin.slurp:
+        src: /etc/alloy/token
+      register: verify_token
+
+    - name: The token is derived from the secret, not the secret itself
+      vars:
+        token: "{{ verify_token.content | b64decode }}"
+      ansible.builtin.assert:
+        that:
+          - token is match('^[0-9a-f]{64}$')
+          - monitoring_token_secret not in token
+        quiet: true
+
+    - name: The agent's metrics arrive with this host's label, so the center derived the same token
+      ansible.builtin.command: >-
+        {{ in_center }} 'http://127.0.0.1:8428/api/v1/query?query={{
+        ('count({__name__="' ~ item ~ '", host="' ~ label ~ '"})') | urlencode }}'
+      register: verify_agent_metric
+      until: (verify_agent_metric.stdout | from_json).data.result | length > 0
+      retries: 30
+      delay: 2
+      changed_when: false
+      loop:
+        - node_uname_info
+        - alloy_build_info
+
+    - name: The ingest has no route for logs
+      ansible.builtin.uri:
+        url: "{{ ingest }}/insert/loki/api/v1/push"
+        method: POST
+        headers:
+          Authorization: Bearer {{ verify_token.content | b64decode }}
+        body_format: json
+        body: {streams: []}
+        status_code: [400, 401, 403, 404]
+
+    - name: The agent ships no logs and writes no heartbeat
+      ansible.builtin.command: systemctl is-active monitoring-heartbeat.timer  # noqa: command-instead-of-module
+      register: verify_heartbeat_timer
+      changed_when: false
+      failed_when: verify_heartbeat_timer.stdout != 'inactive'
+
+    - name: The agent's configuration has no log pipeline
+      ansible.builtin.command: grep -c loki /etc/alloy/config.alloy
+      register: verify_alloy_loki
+      changed_when: false
+      failed_when: verify_alloy_loki.stdout != '0'
+
+    - name: Every rule loads, and none needs logs or uptime checks
+      ansible.builtin.command: "{{ in_center }} http://vmalert:8880/api/v1/rules"
+      register: verify_rules
+      changed_when: false
+      failed_when: >-
+        verify_rules.rc != 0
+        or rules | rejectattr('health', 'equalto', 'ok') | list | length > 0
+        or rules | map(attribute='name') | intersect(['HeartbeatMissing', 'DockerHeartbeatMissing', 'EndpointDown',
+                                                       'CertificateExpiring', 'DomainExpiring']) | length > 0
+        or 'HostDown' not in rules | map(attribute='name')
+      vars:
+        rules: "{{ (verify_rules.stdout | from_json).data.groups | map(attribute='rules') | flatten }}"
+
+    - name: The Watchdog fires and HostDown does not
+      ansible.builtin.uri:
+        url: http://127.0.0.1:9093/api/v2/alerts?active=true
+        return_content: true
+      register: verify_alerts
+      until: "'Watchdog' in verify_alerts.json | map(attribute='labels.alertname')"
+      retries: 30
+      delay: 5
+      failed_when: "'HostDown' in verify_alerts.json | map(attribute='labels.alertname')"
+
+    - name: Grafana has no VictoriaLogs data source
+      ansible.builtin.uri:
+        url: "{{ grafana }}/api/datasources"
+        url_username: admin
+        url_password: "{{ monitoring_grafana_admin_password }}"
+        force_basic_auth: true
+        return_content: true
+      register: verify_datasources
+      failed_when: verify_datasources.json | map(attribute='uid') | list != ['victoriametrics']
+
+    - name: The uptime dashboard is left out, and the host dashboard has no logs panel
+      ansible.builtin.uri:
+        url: "{{ grafana }}/api/search?tag=monitoring&type=dash-db"
+        url_username: admin
+        url_password: "{{ monitoring_grafana_admin_password }}"
+        force_basic_auth: true
+        return_content: true
+      register: verify_boards
+      until: verify_boards.json | length == 3
+      retries: 10
+      delay: 5
+      failed_when: "'monitoring-uptime' in verify_boards.json | map(attribute='uid')"
+
+    - name: Every query of the role's dashboards runs without an error
+      ansible.builtin.script:
+        cmd: ../default/check_dashboards.py {{ grafana }} admin {{ monitoring_grafana_admin_password | quote }} {{ label }}
+        executable: python3
+      changed_when: false

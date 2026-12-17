@@ -49,6 +49,7 @@ services:
         limits:
           memory: {{ monitoring_victoriametrics_memory_limit }}
 
+{% if monitoring_logs %}
   # The image has no shell or wget, so the role checks its /health from the victoriametrics container.
   victorialogs:
     <<: *hardening
@@ -70,6 +71,7 @@ services:
         limits:
           memory: {{ monitoring_victorialogs_memory_limit }}
 
+{% endif %}
   # The only way in for agents. /health and /metrics are on the internal port, which is not published.
   vmauth:
     <<: *hardening
@@ -110,8 +112,10 @@ services:
     depends_on:
       victoriametrics:
         condition: service_healthy
+{% if monitoring_logs %}
       victorialogs:
         condition: service_started
+{% endif %}
     deploy:
       resources:
         limits:
@@ -158,6 +162,7 @@ services:
         limits:
           memory: {{ monitoring_vmalert_memory_limit }}
 
+{% if monitoring_logs %}
   # Only records each host's heartbeat lines from VictoriaLogs into VictoriaMetrics; vmalert alerts on them.
   vmalert-logs:
     <<: *hardening
@@ -193,6 +198,7 @@ services:
         limits:
           memory: {{ monitoring_vmalert_memory_limit }}
 
+{% endif %}
   alertmanager:
     <<: *hardening
     image: {{ monitoring_alertmanager_image }}
@@ -231,6 +237,7 @@ services:
         limits:
           memory: {{ monitoring_alertmanager_memory_limit }}
 
+{% if monitoring_uptime %}
   # Built from scratch, so it has no health check of its own; the role waits for its /health instead.
   gatus:
     <<: *hardening
@@ -255,6 +262,7 @@ services:
         limits:
           memory: {{ monitoring_gatus_memory_limit }}
 
+{% endif %}
   grafana:
     <<: *hardening
     image: {{ monitoring_grafana_image }}
@@ -267,7 +275,9 @@ services:
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana-admin-password
+{% if monitoring_logs %}
       GF_PLUGINS_PREINSTALL_SYNC: victoriametrics-logs-datasource@{{ monitoring_victorialogs_datasource_version | regex_replace('^v', '') }}
+{% endif %}
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
@@ -309,8 +319,10 @@ services:
     depends_on:
       victoriametrics:
         condition: service_healthy
+{% if monitoring_logs %}
       victorialogs:
         condition: service_started
+{% endif %}
     deploy:
       resources:
         limits:

@@ -1,0 +1,16 @@
+---
+# The smallest center: no logs and no uptime checks, on the runner with its own agent. The token is derived from the
+# fleet's secret on both sides, never set.
+all:
+  hosts:
+    instance:
+      ansible_connection: local
+      monitoring_center: true
+      monitoring_agent: true
+      monitoring_logs: false
+      monitoring_uptime: false
+      monitoring_center_url: http://127.0.0.1:8427
+      monitoring_token_secret: molecule-secret-not-for-production-0123456789
+      monitoring_grafana_admin_password: molecule-password-not-for-production
+      monitoring_center_evaluation_interval: 10s
+      monitoring_agent_scrape_interval: 10s

@@ -1,0 +1,17 @@
+---
+- name: Cleanup
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Remove the stack and its volumes
+      community.docker.docker_compose_v2:
+        project_src: /srv/monitoring
+        state: absent
+        remove_volumes: true
+      failed_when: false
+
+    - name: Remove the stack's directory
+      ansible.builtin.file:
+        path: /srv/monitoring
+        state: absent

@@ -12,11 +12,19 @@ monitoring_agent_remove: false
 monitoring_host_label: "{{ inventory_hostname }}"
 # Extra labels on every series and log stream of this host, e.g. {environment: production, project: shop}.
 monitoring_labels: {}
+# One secret for the whole fleet, at least 32 characters, in Vault. Each host's ingest token is derived from it and the
+# host's label, so no token needs to be set per host. Set it in group_vars/all, where the center and every agent see it.
+monitoring_token_secret: ""
+# Collect logs: VictoriaLogs on the center, and journal and container logs from the agents. Set it in group_vars/all;
+# false leaves logs out on both sides.
+monitoring_logs: true
 
 # --- Agent ----------------------------------------------------------------------------------------
 
-# Required with the agent: where the center's ingest port is reached, and this host's token (in Vault).
+# Required with the agent: where the center's ingest port is reached.
 monitoring_center_url: ""
+# This host's own ingest token, in Vault, instead of the one derived from monitoring_token_secret. Set it on one host to
+# replace that host's token alone, as when it is compromised.
 monitoring_agent_token: ""
 # A PEM CA certificate the agent trusts for the center's TLS, for a private CA. Empty uses the system's.
 monitoring_center_ca_cert: ""
@@ -29,7 +37,8 @@ monitoring_agent_scrape_targets: []
 monitoring_agent_scrape_interval: 30s
 # Collect container metrics and logs. Detected from the Docker socket when left empty.
 monitoring_agent_docker: ""
-# Write a heartbeat line to every log input each minute, so a quiet host is told apart from a broken one.
+# Write a heartbeat line to every log input each minute, so a quiet host is told apart from a broken one. Only with
+# monitoring_logs.
 monitoring_agent_heartbeat: true
 monitoring_agent_heartbeat_image: busybox:1.38.0
 # Packages left out of unattended upgrades whose waiting upgrades are reported (H9). Shell patterns.
@@ -84,6 +93,9 @@ monitoring_alert_webhooks: []
 # A URL that alerts when its pings stop (healthchecks.io and the like). The Watchdog pings it every minute.
 monitoring_center_deadman_url: ""
 
+# Run Gatus for uptime checks and certificate and domain expiry. False leaves it out; then monitoring_uptime_checks
+# and monitoring_domains must be empty.
+monitoring_uptime: true
 # Gatus endpoints, as Gatus writes them (name, url, conditions, ...). The center's own ports are always checked.
 monitoring_uptime_checks: []
 monitoring_uptime_interval: 1m

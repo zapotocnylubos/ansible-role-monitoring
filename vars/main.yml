@@ -5,11 +5,17 @@ _monitoring_agents: >-
   {%- set agents = [] -%}
   {%- for h in groups[monitoring_center_agents_group] | default([]) -%}
   {%-   if hostvars[h].monitoring_agent | default(false) | bool -%}
+  {%-     set label = hostvars[h].monitoring_host_label | default(h) -%}
+  {%-     set own = hostvars[h].monitoring_agent_token | default('') -%}
+  {%-     set secret = hostvars[h].monitoring_token_secret | default('') -%}
+  {%-     set logs = hostvars[h].monitoring_logs | default(true) | bool -%}
   {%-     set _ = agents.append({
             'inventory_name': h,
-            'label': hostvars[h].monitoring_host_label | default(h),
-            'token': hostvars[h].monitoring_agent_token | default(''),
-            'heartbeat': hostvars[h].monitoring_agent_heartbeat | default(true) | bool,
+            'label': label,
+            'token': own if own | length > 0 else (('monitoring:' ~ secret ~ ':' ~ label) | hash('sha256')),
+            'token_ok': (own | length >= 32) if own | length > 0 else (secret | length >= 32),
+            'logs': logs,
+            'heartbeat': logs and hostvars[h].monitoring_agent_heartbeat | default(true) | bool,
           }) -%}
   {%-   endif -%}
   {%- endfor -%}
@@ -38,16 +44,18 @@ _monitoring_uid:
   grafana: 472
 
 # What an agent token may reach: pushes only, never a query.
-_monitoring_ingest_routes:
-  - backend: http://victoriametrics:8428/
-    force: extra_label
-    paths:
-      - /api/v1/write
-      - /api/v1/import/prometheus
-  - backend: http://victorialogs:9428/
-    force: extra_fields
-    paths:
-      - /insert/loki/api/v1/push
+_monitoring_ingest_route_metrics:
+  backend: http://victoriametrics:8428/
+  force: extra_label
+  paths:
+    - /api/v1/write
+    - /api/v1/import/prometheus
+_monitoring_ingest_route_logs:
+  backend: http://victorialogs:9428/
+  force: extra_fields
+  paths:
+    - /insert/loki/api/v1/push
+_monitoring_ingest_routes: "{{ [_monitoring_ingest_route_metrics] + ([_monitoring_ingest_route_logs] if monitoring_logs | bool else []) }}"
 
 _monitoring_grafana_scheme: "{{ 'https' if _monitoring_center_tls | bool else 'http' }}"
 # vmauth's -tls covers its internal port too, so with TLS every check of it speaks https.
@@ -63,7 +71,18 @@ _monitoring_default_alert_names: "{{ (lookup('ansible.builtin.file', 'alerts.yml
 _monitoring_alerts: >-
   {{ lookup('ansible.builtin.file', 'alerts.yml') | from_yaml
      | combine({'BackupMissed': {'threshold': monitoring_backup_max_age}}, recursive=true)
-     | combine(monitoring_center_alert_overrides, recursive=true) }}
+     | combine(monitoring_center_alert_overrides, recursive=true)
+     | combine(dict(_monitoring_alerts_left_out | product([{'enabled': false}])), recursive=true) }}
+
+# The alerts of the parts that do not run, which could never fire.
+_monitoring_alerts_left_out: >-
+  {{ (['DockerHeartbeatMissing'] if not monitoring_logs | bool else [])
+     + (['EndpointDown', 'CertificateExpiring', 'DomainExpiring'] if not monitoring_uptime | bool else []) }}
+
+# The role's dashboards that apply: the uptime dashboard only with Gatus.
+_monitoring_role_dashboards: >-
+  {{ query('ansible.builtin.fileglob', role_path ~ '/files/dashboards/*.json') | map('basename')
+     | reject('in', [] if monitoring_uptime | bool else ['monitoring-uptime.json']) | sort }}
 
 # Each service carries the checksum of its configuration, so Compose recreates exactly the ones that changed.
 _monitoring_config_hash:
@@ -85,6 +104,14 @@ _monitoring_config_hash:
 _monitoring_agent_docker: >-
   {{ (monitoring_agent_docker | bool) if (monitoring_agent_docker | string | length > 0)
      else (monitoring_docker_socket.stat.exists | default(false)) }}
+
+# This host's ingest token: its own, or the one derived from the fleet's secret, as the center derives it.
+_monitoring_agent_token: >-
+  {{ monitoring_agent_token if monitoring_agent_token | length > 0
+     else (('monitoring:' ~ monitoring_token_secret ~ ':' ~ monitoring_host_label) | hash('sha256')) }}
+
+# The heartbeat only proves that logs arrive, so it runs only with them.
+_monitoring_agent_heartbeat: "{{ monitoring_agent_heartbeat | bool and monitoring_logs | bool }}"
 
 # Labels on every series and log stream of this host. The center forces `host` anyway.
 _monitoring_alloy_labels: "{{ monitoring_labels | combine({'host': monitoring_host_label}) }}"

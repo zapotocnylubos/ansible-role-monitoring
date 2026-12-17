@@ -138,6 +138,7 @@ prometheus.remote_write "center" {
 
   external_labels = {{ labels() }}
 }
+{% if monitoring_logs %}
 
 // --- Logs ----------------------------------------------------------------------------------------
 
@@ -209,3 +210,4 @@ loki.write "center" {
 
   external_labels = {{ labels() }}
 }
+{% endif %}

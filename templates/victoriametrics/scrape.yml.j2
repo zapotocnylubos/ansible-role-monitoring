@@ -12,7 +12,9 @@ scrape_configs:
      'vmalert-logs': 'vmalert-logs:8880',
      'alertmanager': 'alertmanager:9093',
      'gatus': 'gatus:8080',
-   }.items() %}
+   }.items()
+   if not (job in ['victorialogs', 'vmalert-logs'] and not monitoring_logs)
+   and not (job == 'gatus' and not monitoring_uptime) %}
   - job_name: {{ job }}
 {%   if job == 'vmauth' and _monitoring_center_tls %}
     # vmauth's TLS covers its internal port; the certificate names the public host, not this one.

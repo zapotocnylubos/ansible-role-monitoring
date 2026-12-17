@@ -15,7 +15,7 @@ groups:
         annotations:
           summary: {{ (agent.label ~ ': no metrics for ' ~ monitoring_center_absence_window) | to_json }}
 {%   endif %}
-{%   if _monitoring_alerts.HeartbeatMissing.enabled | default(true) | bool and agent.heartbeat %}
+{%   if _monitoring_alerts.HeartbeatMissing.enabled | default(true) | bool and agent.heartbeat and monitoring_logs %}
       - alert: HeartbeatMissing
         expr: {{ ('absent_over_time(monitoring_log_heartbeat_lines{source="journal", host="' ~ agent.label ~ '"}[' ~ monitoring_center_absence_window ~ '])') | to_json }}
         for: {{ _monitoring_alerts.HeartbeatMissing.for }}

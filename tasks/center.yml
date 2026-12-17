@@ -15,7 +15,7 @@
 # The messages name hosts, never tokens.
 - name: Check that every agent has a token and a label of its own
   vars:
-    short: "{{ _monitoring_agents | rejectattr('token', 'match', '^.{32,}$') | map(attribute='inventory_name') | list }}"
+    short: "{{ _monitoring_agents | rejectattr('token_ok') | map(attribute='inventory_name') | list }}"
     shared: >-
       {%- set hosts = [] -%}
       {%- for agent in _monitoring_agents -%}
@@ -42,15 +42,29 @@
       - _monitoring_agents | rejectattr('inventory_name', 'equalto', inventory_hostname)
         | selectattr('label', 'equalto', monitoring_host_label) | list | length == 0
     fail_msg: >-
-      Every host with monitoring_agent needs its own monitoring_agent_token of at least 32 characters and its own
-      monitoring_host_label, set in inventory.
-      {{ ('Token missing or too short: ' ~ (short | join(', ')) ~ '.') if short else '' }}
+      Every host with monitoring_agent needs a token, derived from monitoring_token_secret or set as its own
+      monitoring_agent_token, either of at least 32 characters, and its own monitoring_host_label, set in inventory.
+      {{ ('Secret or token missing or too short: ' ~ (short | join(', ')) ~ '.') if short else '' }}
       {{ ('Token shared (vmauth refuses it): ' ~ (shared | join(', ')) ~ '.') if shared else '' }}
       {{ ('Label used more than once: ' ~ (duplicate_labels | join(', ')) ~ '.') if duplicate_labels else '' }}
       {{ ('Another host uses the center\'s own label ' ~ monitoring_host_label ~ ', which marks the center\'s series.')
          if _monitoring_agents | rejectattr('inventory_name', 'equalto', inventory_hostname)
             | selectattr('label', 'equalto', monitoring_host_label) | list else '' }}
       {{ ('Label not made of letters, digits, dots, dashes and underscores: ' ~ (bad_labels | join(', ')) ~ '.') if bad_labels else '' }}
+    quiet: true
+
+- name: Check that the parts left out are not asked for
+  vars:
+    logging_agents: "{{ _monitoring_agents | selectattr('logs') | map(attribute='inventory_name') | list }}"
+  ansible.builtin.assert:
+    that:
+      - monitoring_logs | bool or logging_agents | length == 0
+      - monitoring_uptime | bool or (monitoring_uptime_checks | length == 0 and monitoring_domains | length == 0)
+    fail_msg: >-
+      {{ ('With monitoring_logs false on the center, its agents must not send logs; set monitoring_logs in group_vars/all.
+          Sending logs: ' ~ (logging_agents | join(', ')) ~ '.') if not monitoring_logs | bool and logging_agents else '' }}
+      {{ 'With monitoring_uptime false, monitoring_uptime_checks and monitoring_domains must be empty.'
+         if not monitoring_uptime | bool and (monitoring_uptime_checks or monitoring_domains) else '' }}
     quiet: true
 
 - name: Check the uptime checks, rule files, dashboards and alert overrides
@@ -187,14 +201,23 @@
     group: root
     mode: "0644"
 
+# Without logs, the panels that read VictoriaLogs are left out.
 - name: Copy the role's dashboards
   ansible.builtin.copy:
-    src: dashboards/
-    dest: "{{ monitoring_center_dir }}/config/grafana/dashboards/Monitoring/"
+    content: >-
+      {%- set board = lookup('ansible.builtin.file', 'dashboards/' ~ item) | from_json -%}
+      {%- set panels = [] -%}
+      {%- for panel in board.panels -%}
+      {%-   if monitoring_logs | bool or (panel.datasource | default({})).uid | default('') != 'victorialogs' -%}
+      {%-     set _ = panels.append(panel) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ board | combine({'panels': panels}) | to_nice_json(indent=2) }}
+    dest: "{{ monitoring_center_dir }}/config/grafana/dashboards/Monitoring/{{ item }}"
     owner: root
     group: root
     mode: "0644"
-    directory_mode: "0755"
+  loop: "{{ _monitoring_role_dashboards }}"
 
 - name: Find the role's dashboards on the host
   ansible.builtin.find:
@@ -208,7 +231,7 @@
     state: absent
   loop: >-
     {{ monitoring_center_role_dashboards.files | map(attribute='path') | map('basename')
-       | difference(query('ansible.builtin.fileglob', role_path ~ '/files/dashboards/*.json') | map('basename'))
+       | difference(_monitoring_role_dashboards)
        | map('regex_replace', '^', monitoring_center_dir ~ '/config/grafana/dashboards/Monitoring/') }}
 
 - name: Create the folders of the user's dashboards
@@ -296,6 +319,7 @@
   loop: "{{ monitoring_center_rule_files.files | map(attribute='path') | difference(wanted) }}"
 
 - name: Write the heartbeat recording rules
+  when: monitoring_logs | bool
   ansible.builtin.template:
     src: vmalert/heartbeats.yml.j2
     dest: "{{ monitoring_center_dir }}/config/vmalert-logs/monitoring-heartbeats.yml"
@@ -304,6 +328,7 @@
     mode: "0644"
 
 - name: Write the uptime checks
+  when: monitoring_uptime | bool
   ansible.builtin.template:
     src: gatus/config.yaml.j2
     dest: "{{ monitoring_center_dir }}/config/gatus/config.yaml"
@@ -334,15 +359,19 @@
 
 # VictoriaLogs' and Gatus' images have no shell for a health check of their own.
 - name: Wait until VictoriaLogs and Gatus are healthy
-  when: not ansible_check_mode
+  when: not ansible_check_mode and _monitoring_unchecked_services | length > 0
+  vars:
+    _monitoring_unchecked_services: >-
+      {{ ([{'name': 'victorialogs', 'port': 9428}] if monitoring_logs | bool else [])
+         + ([{'name': 'gatus', 'port': 8080}] if monitoring_uptime | bool else []) }}
   block:
     - name: Wait until VictoriaLogs and Gatus answer
       ansible.builtin.command: >-
         docker compose --project-directory {{ monitoring_center_dir }}
-        exec -T victoriametrics wget -qO- http://{{ item }}/health
-      loop:
-        - victorialogs:9428
-        - gatus:8080
+        exec -T victoriametrics wget -qO- http://{{ item.name }}:{{ item.port }}/health
+      loop: "{{ _monitoring_unchecked_services }}"
+      loop_control:
+        label: "{{ item.name }}"
       register: monitoring_center_health
       until: monitoring_center_health.rc == 0
       retries: "{{ (monitoring_wait_timeout | int / 5) | int }}"
@@ -351,7 +380,8 @@
   rescue:
     - name: Read the logs of the services that did not come up
       ansible.builtin.command: >-
-        docker compose --project-directory {{ monitoring_center_dir }} logs --no-color --tail 20 victorialogs gatus
+        docker compose --project-directory {{ monitoring_center_dir }} logs --no-color --tail 20
+        {{ _monitoring_unchecked_services | map(attribute='name') | join(' ') }}
       register: monitoring_center_logs
       changed_when: false
       failed_when: false

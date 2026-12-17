@@ -375,3 +375,5 @@ Tried against the pinned images before relying on them:
 | Missing alerts                              | Clock skew, failed units, OOM kills, restart loops, the agent failing to send, the center's own health. |
 | One role or two                             | One.                                                                       |
 | CI platform                                 | `ubuntu-24.04`, which the role lists.                                      |
+| Tokens per host in Vault                    | Derived: `sha256("monitoring:" + monitoring_token_secret + ":" + label)` on the controller, the same on both sides; a host's own `monitoring_agent_token` overrides it, to replace one. |
+| A lite center                               | Two switches, not a mode: `monitoring_logs` (both sides, checked to agree) and `monitoring_uptime`. Without both, five containers. |

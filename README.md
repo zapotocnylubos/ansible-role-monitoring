@@ -18,8 +18,9 @@ variables.
   upgrade waiting for a week, an endpoint down, a certificate or domain expiring.
 - **The monitoring is monitored**: a Watchdog pings a dead-man URL every minute, and each host writes a heartbeat to
   its journal and its Docker logs, so a quiet host is told apart from one whose logs stopped arriving.
-- **One token per host**, which can only push, and whose `host` label is forced: a compromised host cannot query the
-  monitoring or pose as another host.
+- **One token per host**, derived from a single secret, which can only push, and whose `host` label is forced: a
+  compromised host cannot query the monitoring or pose as another host.
+- **As small as you need**: without logs and uptime checks, the center is five containers.
 - **Dashboards**: an overview of every host, one host in detail with its containers and logs, uptime, and the center's
   own health.
 - **Hardened**: every container drops all capabilities and runs as a non-root user on a read-only filesystem; Alloy
@@ -53,13 +54,13 @@ collections:
 ## Quick start
 
 Set the variables **in inventory** (`group_vars`, `host_vars`), not as role parameters: the center reads every
-agent's label and token through `hostvars`, so applying with `--limit monitor` still knows the whole fleet.
+agent's label through `hostvars`, so applying with `--limit monitor` still knows the whole fleet.
 
 ```yaml
 # group_vars/all.yml: every machine reports
 monitoring_agent: true
 monitoring_center_url: https://monitor.tailnet-name.ts.net:8427
-monitoring_agent_token: "{{ vault_monitoring_tokens[inventory_hostname] }}"
+monitoring_token_secret: "{{ vault_monitoring_token_secret }}"
 ```
 
 ```yaml
@@ -83,15 +84,16 @@ monitoring_center_deadman_url: https://hc-ping.com/your-check-uuid
     - zapotocnylubos.monitoring
 ```
 
-Each host needs its own token of at least 32 characters, in Vault:
+The secret is made once, for the whole fleet, and kept in Vault:
 
 ```sh
-openssl rand -hex 32   # once per host, into vault_monitoring_tokens
+openssl rand -hex 32   # into vault_monitoring_token_secret
 ```
 
-Each token must be different: the center refuses to start with one shared by two hosts, and the role says which.
-A new host's token is accepted once the center has been applied with that host in the inventory, so apply the
-center too when you add a host.
+Each host's token is derived from it and the host's label, on the controller, so a host only ever holds its own
+token. A new host is accepted once the center has been applied with it in the inventory, so apply the center too
+when you add a host. To replace one host's token, as when the host is compromised, give it its own
+`monitoring_agent_token` (32 characters or more) and apply it and the center; changing the secret replaces them all.
 
 The center publishes Grafana and the ingest port on `127.0.0.1` only, so the agents on other machines need a way in.
 With Tailscale, serve the two ports on the tailnet from the center, once:
@@ -119,7 +121,10 @@ The ones you are most likely to change. Every option is in [`defaults/main.yml`]
 | `monitoring_agent`                  | `false`     | Run the agent on this host.                                   |
 | `monitoring_center`                 | `false`     | Run the center on this host.                                  |
 | `monitoring_center_url`             | required    | Where agents push to.                                         |
-| `monitoring_agent_token`            | required    | This host's token. In Vault.                                  |
+| `monitoring_token_secret`           | required    | The fleet's secret, from which hosts' tokens are derived. In Vault. |
+| `monitoring_agent_token`            | `""`        | One host's own token instead of the derived one. In Vault.    |
+| `monitoring_logs`                   | `true`      | Collect logs. In `group_vars/all`, so the center and agents agree. |
+| `monitoring_uptime`                 | `true`      | Run Gatus for uptime checks and certificate and domain expiry. |
 | `monitoring_labels`                 | `{}`        | Labels on all of a host's data, such as `project`.            |
 | `monitoring_agent_scrape_targets`   | `[]`        | Your apps' local `/metrics` endpoints.                        |
 | `monitoring_center_bind_address`    | `127.0.0.1` | Where the center publishes Grafana and the ingest port.       |
@@ -245,7 +250,18 @@ It stops and purges Alloy and removes the agent's repository, timers, heartbeat 
 into the textfile directory stay. Apply the center afterwards, or simply drop the host from the inventory, to stop
 alerting on it.
 
-**A small homelab.** Lower the limits on the center, for example:
+**A small center.** Leave out what you do not need. Without logs, there is no VictoriaLogs, no log shipping from
+the agents and no heartbeat; without uptime checks, there is no Gatus. What stays is the core: metrics from every
+host and container, HostDown, every metric alert, backups, the Watchdog and the dashboards.
+
+```yaml
+# group_vars/all.yml: the center and the agents must agree on logs
+monitoring_logs: false
+monitoring_uptime: false
+```
+
+Turning one off on a running center removes its containers and alerts; its data stays in `/srv/monitoring/data`
+until you delete it. Lower the limits too, for example:
 
 ```yaml
 monitoring_victoriametrics_memory_limit: 512m
@@ -260,7 +276,7 @@ monitoring_logs_retention: 30d
 | Alert                                                       | When                                                       |
 | ----------------------------------------------------------- | ---------------------------------------------------------- |
 | HostDown                                                    | an inventory host with the agent sends no metrics for 5 minutes |
-| HeartbeatMissing, DockerHeartbeatMissing                    | a host's journal or Docker logs stop arriving              |
+| HeartbeatMissing, DockerHeartbeatMissing                    | a host's journal or Docker logs stop arriving (with logs)  |
 | DiskFull, DiskFillingUp                                     | over 80 %, or over 50 % and full within a day              |
 | CpuHigh, MemoryHigh                                         | over 90 % for 30 minutes                                   |
 | NetworkAnomaly                                              | outbound traffic 3× the past week's highest; silent the first week |
@@ -268,7 +284,7 @@ monitoring_logs_retention: 30d
 | AgentSendFailing                                            | an agent drops some of its data                            |
 | RebootPending, HeldPackage, UpgradePending, OutdatedService | waiting for a week                                         |
 | BackupFailed, BackupMissed                                  | the backup metrics above                                   |
-| EndpointDown, CertificateExpiring, DomainExpiring           | a check down; under 14 or 30 days left                     |
+| EndpointDown, CertificateExpiring, DomainExpiring           | a check down; under 14 or 30 days left (with uptime)       |
 | RuleEvaluationFailing, NotificationFailing, IngestStopped   | the center itself                                          |
 | Watchdog                                                    | always, sent only to the dead-man URL                      |
 

@@ -22,13 +22,23 @@ argument_specs:
       monitoring_labels:
         type: dict
         description: Extra labels on every series and log stream of this host.
+      monitoring_token_secret:
+        type: str
+        no_log: true
+        description: One secret for the fleet, at least 32 characters, from which each host's ingest token is derived. Keep it in Ansible Vault.
+      monitoring_logs:
+        type: bool
+        description: Collect logs on the center and the agents. Set it in group_vars/all.
+      monitoring_uptime:
+        type: bool
+        description: Run Gatus for uptime checks and certificate and domain expiry.
       monitoring_center_url:
         type: str
         description: Required with the agent. The URL of the center's ingest port.
       monitoring_agent_token:
         type: str
         no_log: true
-        description: Required with the agent, at least 32 characters. This host's ingest token. Keep it in Ansible Vault.
+        description: This host's own ingest token, at least 32 characters, instead of the derived one. Keep it in Ansible Vault.
       monitoring_center_ca_cert:
         type: str
         description: A PEM CA certificate the agent trusts for the center's TLS. Empty uses the system's.
@@ -47,7 +57,7 @@ argument_specs:
         description: Collect container metrics and logs. Empty detects Docker from its socket.
       monitoring_agent_heartbeat:
         type: bool
-        description: Write a heartbeat line to every log input each minute.
+        description: Write a heartbeat line to every log input each minute. Only with monitoring_logs.
       monitoring_agent_heartbeat_image:
         type: str
         description: The image of the Docker heartbeat container, with an exact tag.
