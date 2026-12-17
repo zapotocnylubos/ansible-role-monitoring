@@ -1,5 +1,4 @@
 ---
-# Each milestone adds the outcomes it proves; docs/plan.md lists them under Testing.
 - name: Verify
   hosts: all
   become: true

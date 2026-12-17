@@ -327,8 +327,6 @@ bin/setup                      # the locked tools in .venv and the pinned collec
 bin/dashboards                 # regenerates files/dashboards after editing it
 ```
 
-The design, and what was established while building it, is in [`docs/plan.md`](docs/plan.md).
-
 ## License
 
 MIT

@@ -33,7 +33,8 @@ _monitoring_textfile_dir: /var/lib/monitoring/textfile
 # Which admin password Grafana took, salted with the host so the marker does not repeat across centers.
 _monitoring_grafana_password_marker: "{{ (inventory_hostname ~ ':' ~ monitoring_center_dir ~ ':' ~ monitoring_grafana_admin_password) | hash('sha256') }}"
 
-# The uid each center service runs as; its data and secrets are owned by it.
+# The uid each center service runs as; its data and secrets are owned by it. Compose gets `uid:gid`, since a numeric
+# user without a group runs with group 0 and could not read its group-owned secrets.
 _monitoring_uid:
   victoriametrics: 65534
   victorialogs: 65534
@@ -50,6 +51,8 @@ _monitoring_ingest_route_metrics:
   paths:
     - /api/v1/write
     - /api/v1/import/prometheus
+# extra_fields sets `host` as a field, not a stream label: hosts with otherwise equal labels share a stream. Queries
+# by host work; compression is somewhat worse.
 _monitoring_ingest_route_logs:
   backend: http://victorialogs:9428/
   force: extra_fields

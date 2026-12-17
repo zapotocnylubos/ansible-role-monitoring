@@ -1,5 +1,6 @@
 # {{ ansible_managed }}
 # One user per agent. Each may only push, and its host label is forced, so it cannot write as another host.
+# vmauth appends the request path to url_prefix, so the prefix is the bare backend with the forcing query string.
 users:
 {% for agent in _monitoring_agents %}
   - name: {{ agent.label | to_json }}

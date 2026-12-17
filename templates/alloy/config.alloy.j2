@@ -106,7 +106,7 @@ prometheus.relabel "containers" {
 {% endif %}
 {% if monitoring_agent_scrape_targets %}
 
-// Apps' own /metrics, on this host only (O9).
+// Apps' own /metrics, on this host only.
 prometheus.scrape "apps" {
   targets = [
 {% for target in monitoring_agent_scrape_targets %}

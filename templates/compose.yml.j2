@@ -163,7 +163,8 @@ services:
           memory: {{ monitoring_vmalert_memory_limit }}
 
 {% if monitoring_logs %}
-  # Only records each host's heartbeat lines from VictoriaLogs into VictoriaMetrics; vmalert alerts on them.
+  # vmalert takes one data source, so this second one only records each host's heartbeat lines from VictoriaLogs
+  # into VictoriaMetrics, where the first alerts on them.
   vmalert-logs:
     <<: *hardening
     image: {{ monitoring_vmalert_image }}

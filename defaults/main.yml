@@ -29,7 +29,8 @@ monitoring_agent_token: ""
 # A PEM CA certificate the agent trusts for the center's TLS, for a private CA. Empty uses the system's.
 monitoring_center_ca_cert: ""
 
-# Grafana Alloy, pinned exactly with an apt preference.
+# Grafana Alloy, pinned exactly with an apt preference. Grafana's apt repository lags its GitHub releases, so a
+# version must be there before it is set here; Renovate reads it from that repository.
 monitoring_alloy_version: 1.22.1
 
 # Local Prometheus endpoints to scrape, as [{name, url}], e.g. {name: shop, url: http://127.0.0.1:9100/metrics}.
@@ -41,7 +42,7 @@ monitoring_agent_docker: ""
 # monitoring_logs.
 monitoring_agent_heartbeat: true
 monitoring_agent_heartbeat_image: busybox:1.38.0
-# Packages left out of unattended upgrades whose waiting upgrades are reported (H9). Shell patterns.
+# Packages left out of unattended upgrades whose waiting upgrades are reported. Shell patterns.
 monitoring_agent_watched_packages:
   - docker-ce
   - containerd.io
@@ -99,7 +100,7 @@ monitoring_uptime: true
 # Gatus endpoints, as Gatus writes them (name, url, conditions, ...). The center's own ports are always checked.
 monitoring_uptime_checks: []
 monitoring_uptime_interval: 1m
-# Apex domains whose registration expiry is watched (O10).
+# Apex domains whose registration expiry is watched.
 monitoring_domains: []
 
 # Rules.
