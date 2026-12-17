@@ -68,3 +68,13 @@
     - name: Alertmanager answers at / although its external URL has a path
       ansible.builtin.uri:
         url: http://127.0.0.1:9093/-/healthy
+
+    - name: HostDown fires for the host that never sends node metrics
+      ansible.builtin.command: "{{ in_center }} 'http://alertmanager:9093/api/v2/alerts?active=true'"
+      register: verify_alerts
+      until: >-
+        verify_alerts.stdout | from_json | selectattr('labels.alertname', 'equalto', 'HostDown')
+        | map(attribute='labels.host') | list == ['remote']
+      retries: 40
+      delay: 5
+      changed_when: false

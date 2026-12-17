@@ -16,6 +16,8 @@ all:
           monitoring_center_publish_internal: true
           monitoring_center_external_url: https://monitor.example.test/grafana
           monitoring_center_evaluation_interval: 10s
+          # remote never sends node metrics, so HostDown fires for it once the center has run for a window.
+          monitoring_center_absence_window: 1m
           monitoring_uptime_interval: 10s
           monitoring_agent_scrape_interval: 10s
         remote:

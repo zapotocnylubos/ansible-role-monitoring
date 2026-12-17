@@ -1,13 +1,18 @@
 # {{ ansible_managed }}
 # One rule per expected host: a host that stops pushing leaves no series to fire on.
 # The expected hosts are every inventory host with monitoring_agent, so --limit cannot drop one.
+# Each fires only once the center has itself been collecting for a whole window, so a new center does not report
+# every host down before their first push. Its stored data survives restarts, so a restart does not reset this.
+{% set settled = ' and on() present_over_time(up{job="victoriametrics", component="monitoring-center", host="'
+                 ~ monitoring_host_label ~ '"}[' ~ monitoring_center_absence_window ~ '] offset '
+                 ~ monitoring_center_absence_window ~ ')' %}
 groups:
   - name: monitoring-fleet
     rules:
 {% for agent in _monitoring_agents %}
 {%   if _monitoring_alerts.HostDown.enabled | default(true) | bool %}
       - alert: HostDown
-        expr: {{ ('absent_over_time(up{job="node", host="' ~ agent.label ~ '"}[' ~ monitoring_center_absence_window ~ '])') | to_json }}
+        expr: {{ ('absent_over_time(up{job="node", host="' ~ agent.label ~ '"}[' ~ monitoring_center_absence_window ~ '])' ~ settled) | to_json }}
         for: {{ _monitoring_alerts.HostDown.for }}
         labels:
           severity: {{ _monitoring_alerts.HostDown.severity }}
@@ -17,7 +22,7 @@ groups:
 {%   endif %}
 {%   if _monitoring_alerts.HeartbeatMissing.enabled | default(true) | bool and agent.heartbeat and monitoring_logs %}
       - alert: HeartbeatMissing
-        expr: {{ ('absent_over_time(monitoring_log_heartbeat_lines{source="journal", host="' ~ agent.label ~ '"}[' ~ monitoring_center_absence_window ~ '])') | to_json }}
+        expr: {{ ('absent_over_time(monitoring_log_heartbeat_lines{source="journal", host="' ~ agent.label ~ '"}[' ~ monitoring_center_absence_window ~ '])' ~ settled) | to_json }}
         for: {{ _monitoring_alerts.HeartbeatMissing.for }}
         labels:
           severity: {{ _monitoring_alerts.HeartbeatMissing.severity }}
