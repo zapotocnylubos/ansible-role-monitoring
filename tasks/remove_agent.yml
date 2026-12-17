@@ -4,7 +4,9 @@
   ansible.builtin.command: docker compose --project-directory /var/lib/monitoring/heartbeat down --remove-orphans
   args:
     removes: /var/lib/monitoring/heartbeat/compose.yml
-  changed_when: true
+  register: monitoring_heartbeat_down
+  # With no compose file the command does not run, which `removes` reports as unchanged.
+  changed_when: monitoring_heartbeat_down.rc == 0 and 'skipped, since' not in monitoring_heartbeat_down.stdout
 
 - name: Stop the agent's timers
   ansible.builtin.systemd_service:
@@ -34,6 +36,17 @@
     name: alloy
     state: absent
     purge: true
+
+# Purging the package leaves its system user, which is still in the journal's groups.
+- name: Remove Alloy's user and group
+  ansible.builtin.user:
+    name: alloy
+    state: absent
+
+- name: Remove Alloy's group
+  ansible.builtin.group:
+    name: alloy
+    state: absent
 
 - name: Remove Grafana's apt repository
   ansible.builtin.deb822_repository:

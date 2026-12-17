@@ -270,7 +270,7 @@
 - name: Write the user's alert rules
   ansible.builtin.copy:
     src: "{{ item }}"
-    dest: "{{ monitoring_center_dir }}/config/vmalert/user-{{ item | basename | regex_replace('\\.ya?ml$', '') }}.yml"
+    dest: "{{ monitoring_center_dir }}/config/vmalert/user-{{ item | basename | splitext | first }}.yml"
     owner: root
     group: root
     mode: "0644"
@@ -286,10 +286,14 @@
   ansible.builtin.file:
     path: "{{ item }}"
     state: absent
-  loop: >-
-    {{ monitoring_center_rule_files.files | map(attribute='path')
-       | difference(monitoring_center_rules | map('basename') | map('regex_replace', '\\.ya?ml$', '')
-                    | map('regex_replace', '^(.*)$', monitoring_center_dir ~ '/config/vmalert/user-\\1.yml') | list) }}
+  vars:
+    wanted: >-
+      {%- set paths = [] -%}
+      {%- for rule in monitoring_center_rules -%}
+      {%-   set _ = paths.append(monitoring_center_dir ~ '/config/vmalert/user-' ~ (rule | basename | splitext | first) ~ '.yml') -%}
+      {%- endfor -%}
+      {{ paths }}
+  loop: "{{ monitoring_center_rule_files.files | map(attribute='path') | difference(wanted) }}"
 
 - name: Write the heartbeat recording rules
   ansible.builtin.template:

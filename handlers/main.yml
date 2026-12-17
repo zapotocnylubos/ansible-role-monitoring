@@ -1,9 +1,16 @@
 ---
+# Through Alloy's own endpoint, not the unit's ExecReload: that needs a `kill` binary minimal Debian lacks, and the
+# endpoint refuses a config Alloy cannot load, with the reason, instead of keeping the old one silently.
 - name: Reload alloy
   when: not ansible_check_mode
-  ansible.builtin.systemd_service:
-    name: alloy
-    state: reloaded
+  ansible.builtin.uri:
+    url: http://127.0.0.1:12345/-/reload
+    method: POST
+    return_content: true
+  register: monitoring_alloy_reload
+  until: monitoring_alloy_reload.status != -1
+  retries: 12
+  delay: 5
 
 - name: Restart alloy
   when: not ansible_check_mode

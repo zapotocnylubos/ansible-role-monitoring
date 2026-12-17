@@ -202,7 +202,9 @@
   ansible.builtin.command: docker compose --project-directory /var/lib/monitoring/heartbeat down --remove-orphans
   args:
     removes: /var/lib/monitoring/heartbeat/compose.yml
-  changed_when: true
+  register: monitoring_heartbeat_down
+  # With no compose file the command does not run, which `removes` reports as unchanged.
+  changed_when: monitoring_heartbeat_down.rc == 0 and 'skipped, since' not in monitoring_heartbeat_down.stdout
 
 - name: Remove the stopped heartbeat's files
   when: not (_monitoring_agent_docker | bool and monitoring_agent_heartbeat | bool)

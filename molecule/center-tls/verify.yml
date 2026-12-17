@@ -45,9 +45,11 @@
 
     - name: The center scrapes vmauth over TLS
       ansible.builtin.command: >-
-        {{ in_center }} 'http://127.0.0.1:8428/api/v1/query?query={{ "up{job=\"vmauth\"}" | urlencode }}'
+        {{ in_center }} 'http://127.0.0.1:8428/api/v1/query?query={{ 'up{job="vmauth"}' | urlencode }}'
       register: verify_vmauth_up
-      until: (verify_vmauth_up.stdout | from_json).data.result | map(attribute='value') | map('last') | list == ['1']
+      until: >-
+        verify_vmauth_up.rc == 0
+        and (verify_vmauth_up.stdout | from_json).data.result | map(attribute='value') | map('last') | list == ['1']
       retries: 20
       delay: 3
       changed_when: false

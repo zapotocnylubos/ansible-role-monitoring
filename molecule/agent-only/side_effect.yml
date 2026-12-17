@@ -18,6 +18,12 @@
       changed_when: false
       failed_when: removed_alloy.stdout == 'installed'
 
+    - name: Alloy's user is gone
+      ansible.builtin.command: getent passwd alloy
+      register: removed_user
+      changed_when: false
+      failed_when: removed_user.rc == 0
+
     - name: No unit of the agent is left  # noqa: command-instead-of-module - the module cannot list unit files
       ansible.builtin.command: systemctl list-unit-files alloy.service monitoring-heartbeat.timer monitoring-host-state.timer --no-legend
       register: removed_units
