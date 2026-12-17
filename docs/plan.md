@@ -306,9 +306,9 @@ Expected time on one runner: 8 to 12 minutes, most of it pulling images.
 2. **Done.** Center storage and ingest: VictoriaMetrics, VictoriaLogs, vmauth with forced labels, Grafana with data sources.
 3. **Done.** Agent: Alloy install and rights, host metrics, journal, container logs, scrape targets, textfile collector, the
    H9 timer, heartbeats.
-4. Alerting: vmalert, Alertmanager, the default rules, per-host absence, inhibition, Watchdog to the dead-man URL.
-5. Uptime: Gatus, its alerts, certificate and domain expiry.
-6. Dashboards.
+4. **Done.** Alerting: vmalert, Alertmanager, the default rules, per-host absence, inhibition, Watchdog to the dead-man URL.
+5. **Done.** Uptime: Gatus, its alerts, certificate and domain expiry.
+6. **Done.** Dashboards.
 7. README with recipes (homelab over Tailscale serve, a company with per-project labels, TLS, ntfy), CHANGELOG,
    1.0.0.
 

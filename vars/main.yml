@@ -98,3 +98,13 @@ _monitoring_uptime_endpoints: >-
                                   'interval': '6h', 'conditions': ['[DOMAIN_EXPIRATION] > 0']}) -%}
   {%- endfor -%}
   {{ endpoints }}
+
+# The user's dashboards: a path, or {path, folder}. A path alone goes in the Projects folder.
+_monitoring_user_dashboards: >-
+  {%- set boards = [] -%}
+  {%- for item in monitoring_center_dashboards -%}
+  {%-   set board = {'path': item, 'folder': 'Projects'} if item is string else ({'folder': 'Projects'} | combine(item)) -%}
+  {%-   set _ = boards.append(board | combine({'destination': monitoring_center_dir ~ '/config/grafana/dashboards/'
+                                                ~ board.folder ~ '/' ~ (board.path | basename)})) -%}
+  {%- endfor -%}
+  {{ boards }}

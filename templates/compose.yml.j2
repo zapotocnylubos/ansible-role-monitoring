@@ -279,6 +279,7 @@ services:
     volumes:
       - ./data/grafana:/var/lib/grafana
       - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./config/grafana/dashboards:/var/lib/grafana-dashboards:ro
     secrets:
       - grafana-admin-password
 {% if _monitoring_center_tls %}

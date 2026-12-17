@@ -205,6 +205,25 @@
         verify_uptime.json | selectattr('results', 'defined')
         | rejectattr('name', 'equalto', 'closed-port') | map(attribute='results') | map('last') | rejectattr('success') | list | length > 0
 
+    - name: Every query of the role's dashboards runs without an error
+      ansible.builtin.script:
+        cmd: check_dashboards.py {{ grafana }} admin {{ monitoring_grafana_admin_password | quote }} {{ label }}
+        executable: python3
+      register: verify_dashboards
+      changed_when: false
+
+    - name: The user's dashboard is in its own folder
+      ansible.builtin.uri:
+        url: "{{ grafana }}/api/search?query=Molecule%20project"
+        url_username: admin
+        url_password: "{{ monitoring_grafana_admin_password }}"
+        force_basic_auth: true
+        return_content: true
+      register: verify_user_dashboard
+      until: verify_user_dashboard.json | selectattr('folderTitle', 'defined') | selectattr('folderTitle', 'equalto', 'Molecule') | list | length == 1
+      retries: 10
+      delay: 5
+
     - name: Grafana's data sources are healthy
       ansible.builtin.uri:
         url: "{{ grafana }}/api/datasources/uid/{{ item }}/health"

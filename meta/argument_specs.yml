@@ -161,8 +161,8 @@ argument_specs:
         description: Extra vmalert rule files, paths on the controller.
       monitoring_center_dashboards:
         type: list
-        elements: path
-        description: Extra Grafana dashboard JSON files, paths on the controller.
+        elements: raw
+        description: Extra Grafana dashboard JSON files on the controller, each a path (in the Projects folder) or a dictionary with path and folder.
       monitoring_alertmanager_group_wait:
         type: str
         description: Alertmanager's group_wait.

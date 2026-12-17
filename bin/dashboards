@@ -1,0 +1,302 @@
+#!/usr/bin/env python3
+"""Writes the role's Grafana dashboards to files/dashboards/. Edit this, run it, commit both.
+
+The dashboards query the labels the agent sends (host, job, and monitoring_labels such as project), so they are
+written for this role instead of copied from grafana.com.
+"""
+import json
+import pathlib
+
+OUT = pathlib.Path(__file__).resolve().parent.parent / "files" / "dashboards"
+VM = {"type": "prometheus", "uid": "victoriametrics"}
+VL = {"type": "victoriametrics-logs-datasource", "uid": "victorialogs"}
+FS = 'fstype!~"tmpfs|overlay"'
+
+
+def target(expr, legend="", instant=False, ref="A"):
+    t = {"refId": ref, "datasource": VM, "expr": expr, "legendFormat": legend}
+    if instant:
+        t.update({"instant": True, "range": False, "format": "table"})
+    return t
+
+
+def panel(kind, title, targets, x, y, w, h, unit=None, extra=None, datasource=VM):
+    p = {
+        "type": kind,
+        "title": title,
+        "datasource": datasource,
+        "gridPos": {"x": x, "y": y, "w": w, "h": h},
+        "targets": targets,
+        "fieldConfig": {"defaults": {}, "overrides": []},
+        "options": {},
+    }
+    if unit:
+        p["fieldConfig"]["defaults"]["unit"] = unit
+    if extra:
+        for key, value in extra.items():
+            p[key] = value
+    return p
+
+
+def timeseries(title, targets, x, y, w=12, h=8, unit=None, max_value=None):
+    p = panel("timeseries", title, targets, x, y, w, h, unit)
+    p["options"] = {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}}
+    if max_value is not None:
+        p["fieldConfig"]["defaults"]["max"] = max_value
+        p["fieldConfig"]["defaults"]["min"] = 0
+    return p
+
+
+def stat(title, expr, x, y, w=6, h=4, unit=None, thresholds=None):
+    p = panel("stat", title, [target(expr, instant=True)], x, y, w, h, unit)
+    p["options"] = {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "background", "graphMode": "none"}
+    if thresholds:
+        p["fieldConfig"]["defaults"]["thresholds"] = {"mode": "absolute", "steps": thresholds}
+    return p
+
+
+def variable(name, query, label=None, include_all=False):
+    return {
+        "name": name,
+        "label": label or name,
+        "type": "query",
+        "datasource": VM,
+        "query": {"query": query, "refId": "variable"},
+        "definition": query,
+        "refresh": 2,
+        "sort": 1,
+        "multi": include_all,
+        "includeAll": include_all,
+        "allValue": ".*",
+        "current": {},
+    }
+
+
+def dashboard(uid, title, panels, variables=(), refresh="1m"):
+    for i, p in enumerate(panels, start=1):
+        p["id"] = i
+    return {
+        "uid": uid,
+        "title": title,
+        "tags": ["monitoring"],
+        "timezone": "browser",
+        "schemaVersion": 39,
+        "version": 1,
+        "editable": False,
+        "refresh": refresh,
+        "time": {"from": "now-6h", "to": "now"},
+        "templating": {"list": list(variables)},
+        "panels": panels,
+    }
+
+
+def overview():
+    sel = 'host=~"$host", project=~"$project"'
+    table = panel(
+        "table",
+        "Hosts",
+        [
+            target(f'max by (host) (up{{job="node", {sel}}})', instant=True, ref="Up"),
+            target(f'100 * (1 - avg by (host) (rate(node_cpu_seconds_total{{mode="idle", {sel}}}[5m])))', instant=True, ref="CPU"),
+            target(
+                f"100 * (1 - max by (host) (node_memory_MemAvailable_bytes{{{sel}}} / node_memory_MemTotal_bytes{{{sel}}}))",
+                instant=True,
+                ref="Memory",
+            ),
+            target(
+                f"max by (host) (100 * (1 - node_filesystem_avail_bytes{{{FS}, {sel}}} / node_filesystem_size_bytes{{{FS}, {sel}}}))",
+                instant=True,
+                ref="Disk",
+            ),
+            target(f"sum by (host) (rate(node_network_transmit_bytes_total{{{sel}}}[5m]))", instant=True, ref="Out"),
+            target(f'count by (host) (ALERTS{{alertstate="firing", alertname!="Watchdog", {sel}}})', instant=True, ref="Alerts"),
+        ],
+        0,
+        4,
+        24,
+        10,
+    )
+    table["transformations"] = [
+        {"id": "merge", "options": {}},
+        {
+            "id": "organize",
+            "options": {
+                "excludeByName": {"Time": True},
+                "renameByName": {
+                    "host": "Host",
+                    "Value #Up": "Up",
+                    "Value #CPU": "CPU",
+                    "Value #Memory": "Memory",
+                    "Value #Disk": "Fullest disk",
+                    "Value #Out": "Outbound",
+                    "Value #Alerts": "Firing alerts",
+                },
+            },
+        },
+    ]
+    percent = {"unit": "percent", "decimals": 0, "thresholds": {"mode": "absolute", "steps": [
+        {"color": "green", "value": None}, {"color": "orange", "value": 80}, {"color": "red", "value": 90}]},
+        "custom": {"cellOptions": {"type": "color-background"}}}
+    table["fieldConfig"]["overrides"] = [
+        {"matcher": {"id": "byName", "options": name}, "properties": [{"id": k, "value": v} for k, v in percent.items()]}
+        for name in ("CPU", "Memory", "Fullest disk")
+    ] + [
+        {"matcher": {"id": "byName", "options": "Outbound"}, "properties": [{"id": "unit", "value": "Bps"}]},
+        {"matcher": {"id": "byName", "options": "Up"}, "properties": [
+            {"id": "mappings", "value": [{"type": "value", "options": {"0": {"text": "down", "color": "red"}, "1": {"text": "up", "color": "green"}}}]},
+            {"id": "custom.cellOptions", "value": {"type": "color-background"}}]},
+        {"matcher": {"id": "byName", "options": "Host"}, "properties": [
+            {"id": "links", "value": [{"title": "Host", "url": "/d/monitoring-host?var-host=${__value.raw}"}]}]},
+    ]
+    return dashboard(
+        "monitoring-overview",
+        "Overview",
+        [
+            stat("Hosts up", f'count(up{{job="node", {sel}}} == 1)', 0, 0, thresholds=[{"color": "blue", "value": None}]),
+            stat("Hosts down", f'count(up{{job="node", {sel}}} == 0) or vector(0)', 6, 0,
+                 thresholds=[{"color": "green", "value": None}, {"color": "red", "value": 1}]),
+            stat("Firing alerts", f'count(ALERTS{{alertstate="firing", alertname!="Watchdog"}}) or vector(0)', 12, 0,
+                 thresholds=[{"color": "green", "value": None}, {"color": "orange", "value": 1}]),
+            stat("Endpoints down", "count(gatus_results_endpoint_success == 0) or vector(0)", 18, 0,
+                 thresholds=[{"color": "green", "value": None}, {"color": "red", "value": 1}]),
+            table,
+            timeseries("CPU", [target(f'100 * (1 - avg by (host) (rate(node_cpu_seconds_total{{mode="idle", {sel}}}[$__rate_interval])))', "{{host}}")],
+                       0, 14, unit="percent", max_value=100),
+            timeseries("Memory", [target(f"100 * (1 - node_memory_MemAvailable_bytes{{{sel}}} / node_memory_MemTotal_bytes{{{sel}}})", "{{host}}")],
+                       12, 14, unit="percent", max_value=100),
+            timeseries("Outbound traffic", [target(f"sum by (host) (rate(node_network_transmit_bytes_total{{{sel}}}[$__rate_interval]))", "{{host}}")],
+                       0, 22, unit="Bps"),
+            timeseries("Inbound traffic", [target(f"sum by (host) (rate(node_network_receive_bytes_total{{{sel}}}[$__rate_interval]))", "{{host}}")],
+                       12, 22, unit="Bps"),
+        ],
+        [
+            variable("project", 'label_values(up{job="node"}, project)', "Project", include_all=True),
+            variable("host", 'label_values(up{job="node", project=~"$project"}, host)', "Host", include_all=True),
+        ],
+    )
+
+
+def host():
+    h = 'host="$host"'
+    logs = panel("logs", "Logs", [{"refId": "A", "datasource": VL, "expr": 'host:="$host"', "queryType": "instant"}],
+                 0, 40, 24, 12, datasource=VL)
+    logs["options"] = {"showTime": True, "wrapLogMessage": True, "sortOrder": "Descending"}
+    return dashboard(
+        "monitoring-host",
+        "Host",
+        [
+            stat("Up", f'up{{job="node", {h}}}', 0, 0, w=4, thresholds=[{"color": "red", "value": None}, {"color": "green", "value": 1}]),
+            stat("Uptime", f"time() - node_boot_time_seconds{{{h}}}", 4, 0, w=5, unit="s"),
+            stat("Reboot pending", f"host_reboot_required{{{h}}}", 9, 0, w=5,
+                 thresholds=[{"color": "green", "value": None}, {"color": "orange", "value": 1}]),
+            stat("Waiting upgrades", f"count(host_upgrades_pending{{{h}}}) or vector(0)", 14, 0, w=5,
+                 thresholds=[{"color": "green", "value": None}, {"color": "orange", "value": 1}]),
+            stat("Firing alerts", f'count(ALERTS{{alertstate="firing", {h}}}) or vector(0)', 19, 0, w=5,
+                 thresholds=[{"color": "green", "value": None}, {"color": "orange", "value": 1}]),
+            timeseries("CPU by mode", [target(f'100 * avg by (mode) (rate(node_cpu_seconds_total{{mode!="idle", {h}}}[$__rate_interval]))', "{{mode}}")],
+                       0, 4, unit="percent"),
+            timeseries("Memory", [
+                target(f"node_memory_MemTotal_bytes{{{h}}} - node_memory_MemAvailable_bytes{{{h}}}", "used", ref="A"),
+                target(f"node_memory_MemTotal_bytes{{{h}}}", "total", ref="B"),
+            ], 12, 4, unit="bytes"),
+            timeseries("Disk used", [target(f"100 * (1 - node_filesystem_avail_bytes{{{FS}, {h}}} / node_filesystem_size_bytes{{{FS}, {h}}})", "{{mountpoint}}")],
+                       0, 12, unit="percent", max_value=100),
+            timeseries("Load", [target(f"node_load1{{{h}}}", "1m", ref="A"), target(f"node_load15{{{h}}}", "15m", ref="B")], 12, 12),
+            timeseries("Network", [
+                target(f"rate(node_network_receive_bytes_total{{{h}}}[$__rate_interval])", "in {{device}}", ref="A"),
+                target(f"-rate(node_network_transmit_bytes_total{{{h}}}[$__rate_interval])", "out {{device}}", ref="B"),
+            ], 0, 20, unit="Bps"),
+            timeseries("Disk I/O", [
+                target(f"rate(node_disk_read_bytes_total{{{h}}}[$__rate_interval])", "read {{device}}", ref="A"),
+                target(f"-rate(node_disk_written_bytes_total{{{h}}}[$__rate_interval])", "write {{device}}", ref="B"),
+            ], 12, 20, unit="Bps"),
+            timeseries("Container CPU", [target(f'sum by (name) (rate(container_cpu_usage_seconds_total{{name!="", {h}}}[$__rate_interval]))', "{{name}}")],
+                       0, 28, h=12, unit="percentunit"),
+            timeseries("Container memory", [target(f'sum by (name) (container_memory_working_set_bytes{{name!="", {h}}})', "{{name}}")],
+                       12, 28, h=12, unit="bytes"),
+            logs,
+        ],
+        [variable("host", 'label_values(up{job="node"}, host)', "Host")],
+    )
+
+
+def uptime():
+    status = panel(
+        "table",
+        "Endpoints",
+        [
+            target("min by (group, name) (gatus_results_endpoint_success)", instant=True, ref="Up"),
+            target("min by (group, name) (gatus_results_certificate_expiration_seconds)", instant=True, ref="Cert"),
+            target("min by (group, name) (gatus_results_domain_expiration_seconds)", instant=True, ref="Domain"),
+        ],
+        0,
+        0,
+        24,
+        10,
+    )
+    status["transformations"] = [
+        {"id": "merge", "options": {}},
+        {"id": "organize", "options": {"excludeByName": {"Time": True}, "renameByName": {
+            "group": "Group", "name": "Endpoint", "Value #Up": "Up", "Value #Cert": "Certificate expires in",
+            "Value #Domain": "Domain expires in"}}},
+    ]
+    status["fieldConfig"]["overrides"] = [
+        {"matcher": {"id": "byName", "options": "Up"}, "properties": [
+            {"id": "mappings", "value": [{"type": "value", "options": {"0": {"text": "down", "color": "red"}, "1": {"text": "up", "color": "green"}}}]},
+            {"id": "custom.cellOptions", "value": {"type": "color-background"}}]},
+    ] + [
+        {"matcher": {"id": "byName", "options": name}, "properties": [
+            {"id": "unit", "value": "s"},
+            {"id": "thresholds", "value": {"mode": "absolute", "steps": [
+                {"color": "red", "value": None}, {"color": "orange", "value": days * 86400}, {"color": "green", "value": 2 * days * 86400}]}},
+            {"id": "custom.cellOptions", "value": {"type": "color-text"}}]}
+        for name, days in (("Certificate expires in", 14), ("Domain expires in", 30))
+    ]
+    return dashboard(
+        "monitoring-uptime",
+        "Uptime",
+        [
+            status,
+            timeseries("Response time", [target("gatus_results_duration_seconds", "{{name}}")], 0, 10, w=24, unit="s"),
+        ],
+    )
+
+
+def center():
+    return dashboard(
+        "monitoring-center",
+        "Monitoring center",
+        [
+            stat("Agents pushing", "count(rate(vmauth_user_requests_total[5m]) > 0)", 0, 0),
+            stat("Rule errors", "sum(increase(vmalert_alerting_rules_errors_total[1h])) + sum(increase(vmalert_recording_rules_errors_total[1h]))",
+                 6, 0, thresholds=[{"color": "green", "value": None}, {"color": "red", "value": 1}]),
+            stat("Failed notifications", "sum(increase(alertmanager_notifications_failed_total[1h]))", 12, 0,
+                 thresholds=[{"color": "green", "value": None}, {"color": "red", "value": 1}]),
+            stat("Metrics disk free", "min(vm_free_disk_space_bytes)", 18, 0, unit="bytes"),
+            timeseries("Pushes per agent", [target("sum by (username) (rate(vmauth_user_requests_total[$__rate_interval]))", "{{username}}")],
+                       0, 4, unit="reqps"),
+            timeseries("Samples taken in", [target('sum(rate(vm_rows_inserted_total{type="promremotewrite"}[$__rate_interval]))', "samples")],
+                       12, 4, unit="short"),
+            timeseries("Log lines taken in", [target("sum(rate(vl_rows_ingested_total[$__rate_interval]))", "lines")], 0, 12, unit="short"),
+            timeseries("Storage used", [
+                target("sum(vm_data_size_bytes)", "metrics", ref="A"),
+                target("sum(vl_data_size_bytes)", "logs", ref="B"),
+            ], 12, 12, unit="bytes"),
+            timeseries("Notifications", [
+                target("sum by (integration) (rate(alertmanager_notifications_total[$__rate_interval]))", "sent {{integration}}", ref="A"),
+                target("sum by (integration) (rate(alertmanager_notifications_failed_total[$__rate_interval]))", "failed {{integration}}", ref="B"),
+            ], 0, 20, w=24, unit="short"),
+        ],
+    )
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    for build in (overview, host, uptime, center):
+        board = build()
+        (OUT / f"{board['uid']}.json").write_text(json.dumps(board, indent=2) + "\n")
+        print(f"wrote files/dashboards/{board['uid']}.json")
+
+
+if __name__ == "__main__":
+    main()

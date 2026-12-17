@@ -1,0 +1,13 @@
+# {{ ansible_managed }}
+# Each subdirectory is a folder: Monitoring holds the role's dashboards, the others the user's.
+apiVersion: 1
+
+providers:
+  - name: monitoring
+    type: file
+    disableDeletion: false
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana-dashboards
+      foldersFromFilesStructure: true

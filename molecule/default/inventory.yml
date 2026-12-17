@@ -33,6 +33,9 @@ all:
       monitoring_center_alert_overrides:
         EndpointDown:
           for: 0s
+      monitoring_center_dashboards:
+        - path: "{{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/project-dashboard.json"
+          folder: Molecule
       monitoring_alert_webhooks:
         - name: molecule
           url: http://host.docker.internal:18999/alerts
