@@ -32,8 +32,8 @@ variables.
 - Debian 12 or 13, or Ubuntu 24.04, on every host.
 - On the center: Docker Engine with the Compose plugin (for example with
   [`geerlingguy.docker`](https://github.com/geerlingguy/ansible-role-docker)), and disk for the retention you choose.
-  The services' memory limits add up to about 3.3 GB; a small fleet uses well under half of that, and each limit is a
-  variable. The first start downloads Grafana's VictoriaLogs plugin from grafana.com.
+  Each service has a memory limit, a variable; a small fleet uses well under them. With logs, the first start
+  downloads Grafana's VictoriaLogs plugin from grafana.com.
 - On an agent that runs Docker: the Compose plugin too, for the heartbeat container.
 - A network path from the agents to the center's ingest port (see [Reaching the center](#reaching-the-center)).
 

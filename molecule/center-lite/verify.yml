@@ -87,14 +87,13 @@
         rules: "{{ (verify_rules.stdout | from_json).data.groups | map(attribute='rules') | flatten }}"
 
     - name: The Watchdog fires and HostDown does not
-      ansible.builtin.uri:
-        url: http://127.0.0.1:9093/api/v2/alerts?active=true
-        return_content: true
+      ansible.builtin.command: "{{ in_center }} 'http://alertmanager:9093/api/v2/alerts?active=true'"
       register: verify_alerts
-      until: "'Watchdog' in verify_alerts.json | map(attribute='labels.alertname')"
+      until: "'Watchdog' in verify_alerts.stdout | from_json | map(attribute='labels.alertname')"
       retries: 30
       delay: 5
-      failed_when: "'HostDown' in verify_alerts.json | map(attribute='labels.alertname')"
+      changed_when: false
+      failed_when: verify_alerts.rc != 0 or 'HostDown' in verify_alerts.stdout | from_json | map(attribute='labels.alertname')
 
     - name: Grafana has no VictoriaLogs data source
       ansible.builtin.uri:
