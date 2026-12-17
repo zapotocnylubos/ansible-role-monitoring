@@ -6,4 +6,4 @@ groups:
     type: vlogs
     rules:
       - record: monitoring_log_heartbeat_lines
-        expr: '(unit:="monitoring-heartbeat.service" OR compose_service:="heartbeat") | stats by (host, source) count() as lines'
+        expr: '(unit:="monitoring-heartbeat.service" OR (compose_project:="monitoring-agent" compose_service:="heartbeat")) | stats by (host, source) count() as lines'

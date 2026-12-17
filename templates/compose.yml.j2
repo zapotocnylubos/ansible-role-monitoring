@@ -99,7 +99,10 @@ services:
         - CMD
         - wget
         - -qO-
-        - http://127.0.0.1:8426/health
+{% if _monitoring_center_tls %}
+        - --no-check-certificate
+{% endif %}
+        - {{ _monitoring_vmauth_internal_scheme }}://127.0.0.1:8426/health
       interval: 10s
       timeout: 5s
       retries: 6
@@ -200,6 +203,7 @@ services:
       - --config.file=/run/secrets/alertmanager-config
       - --storage.path=/alertmanager
       - --web.external-url={{ _monitoring_external_url }}
+      - --web.route-prefix=/
       - --cluster.listen-address=
     volumes:
       - ./data/alertmanager:/alertmanager
@@ -311,10 +315,6 @@ services:
       resources:
         limits:
           memory: {{ monitoring_grafana_memory_limit }}
-
-networks:
-  default:
-    name: {{ monitoring_center_project_name }}
 
 # Mounted with their host ownership: each is readable by root and the group of the service that reads it.
 secrets:

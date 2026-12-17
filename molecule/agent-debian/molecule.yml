@@ -1,0 +1,32 @@
+---
+# The agent alone on Debian 12 and 13, each a container booted with systemd on the runner's Docker, pushing to a stub
+# ingest endpoint inside it. The checks are the agent-only scenario's.
+ansible:
+  cfg:
+    defaults:
+      interpreter_python: /usr/bin/python3
+  executor:
+    backend: ansible-playbook
+    args:
+      ansible_playbook:
+        - --diff
+        - --inventory=${MOLECULE_SCENARIO_DIRECTORY}/inventory.yml
+  playbooks:
+    create: create.yml
+    prepare: ../agent-only/prepare.yml
+    converge: ../agent-only/converge.yml
+    verify: ../agent-only/verify.yml
+    side_effect: ../agent-only/side_effect.yml
+    destroy: destroy.yml
+
+scenario:
+  name: agent-debian
+  test_sequence:
+    - destroy
+    - create
+    - prepare
+    - converge
+    - idempotence
+    - verify
+    - side_effect
+    - destroy

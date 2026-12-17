@@ -14,6 +14,12 @@ scrape_configs:
      'gatus': 'gatus:8080',
    }.items() %}
   - job_name: {{ job }}
+{%   if job == 'vmauth' and _monitoring_center_tls %}
+    # vmauth's TLS covers its internal port; the certificate names the public host, not this one.
+    scheme: https
+    tls_config:
+      insecure_skip_verify: true
+{%   endif %}
     static_configs:
       - targets:
           - {{ target }}

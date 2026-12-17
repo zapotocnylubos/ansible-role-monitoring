@@ -33,6 +33,8 @@ all:
       monitoring_center_alert_overrides:
         EndpointDown:
           for: 0s
+      monitoring_center_rules:
+        - "{{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/project-rules.yml"
       monitoring_center_dashboards:
         - path: "{{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/project-dashboard.json"
           folder: Molecule

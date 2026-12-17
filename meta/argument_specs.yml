@@ -13,6 +13,9 @@ argument_specs:
       monitoring_center:
         type: bool
         description: Run the center on this host. Set it in inventory.
+      monitoring_agent_remove:
+        type: bool
+        description: Remove everything the agent installed. Needs monitoring_agent false.
       monitoring_host_label:
         type: str
         description: The `host` label of this host's metrics and logs. Unique across the fleet.

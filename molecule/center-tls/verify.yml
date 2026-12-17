@@ -1,0 +1,68 @@
+---
+- name: Verify
+  hosts: instance
+  become: true
+  gather_facts: false
+  vars:
+    center_dir: /srv/monitoring
+    in_center: docker compose --project-directory {{ center_dir }} exec -T victoriametrics wget -qO-
+    # The certificate names monitor.example.test; reach it on 127.0.0.1 under that name.
+    ca: /tmp/molecule-tls/ca.crt
+    curl: curl --silent --show-error --cacert /tmp/molecule-tls/ca.crt --resolve monitor.example.test:{port}:127.0.0.1
+  tasks:
+    - name: List the center's containers
+      ansible.builtin.command: docker compose --project-directory {{ center_dir }} ps --all --format json
+      register: verify_ps
+      changed_when: false
+
+    - name: Every service is running, and healthy where it has a health check
+      vars:
+        containers: "{{ verify_ps.stdout_lines | map('from_json') | list }}"
+      ansible.builtin.assert:
+        that:
+          - containers | selectattr('State', 'equalto', 'running') | list | length == 8
+          - containers | selectattr('Health', 'equalto', 'healthy') | list | length == 6
+        fail_msg: "{{ containers | items2dict(key_name='Service', value_name='Status') | to_json }}"
+
+    - name: Grafana answers over HTTPS with the certificate
+      ansible.builtin.command: "{{ curl | replace('{port}', '3000') }} --fail https://monitor.example.test:3000/api/health"
+      changed_when: false
+
+    - name: An agent's token pushes over HTTPS with the certificate
+      ansible.builtin.command: >-
+        {{ curl | replace('{port}', '8427') }} --fail --data-binary 'molecule_tls_probe 1'
+        --header 'Authorization: Bearer molecule-remote-token-not-for-production-0123'
+        https://monitor.example.test:8427/api/v1/import/prometheus
+      changed_when: false
+
+    - name: The push is stored under the agent's label
+      ansible.builtin.command: "{{ in_center }} 'http://127.0.0.1:8428/api/v1/export?match[]=molecule_tls_probe'"
+      register: verify_tls_probe
+      until: verify_tls_probe.stdout is search('"host":"remote"')
+      retries: 10
+      delay: 2
+      changed_when: false
+
+    - name: The center scrapes vmauth over TLS
+      ansible.builtin.command: >-
+        {{ in_center }} 'http://127.0.0.1:8428/api/v1/query?query={{ "up{job=\"vmauth\"}" | urlencode }}'
+      register: verify_vmauth_up
+      until: (verify_vmauth_up.stdout | from_json).data.result | map(attribute='value') | map('last') | list == ['1']
+      retries: 20
+      delay: 3
+      changed_when: false
+
+    - name: Gatus finds the center's own Grafana and ingest port up
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8080/api/v1/endpoints/statuses
+        return_content: true
+      register: verify_uptime
+      until: >-
+        verify_uptime.json | selectattr('group', 'equalto', 'monitoring-center') | selectattr('results', 'defined')
+        | map(attribute='results') | map('last') | selectattr('success') | list | length == 2
+      retries: 20
+      delay: 3
+
+    - name: Alertmanager answers at / although its external URL has a path
+      ansible.builtin.uri:
+        url: http://127.0.0.1:9093/-/healthy

@@ -9,17 +9,23 @@ _monitoring_agents: >-
             'inventory_name': h,
             'label': hostvars[h].monitoring_host_label | default(h),
             'token': hostvars[h].monitoring_agent_token | default(''),
-            'docker': hostvars[h].monitoring_agent_docker | default(''),
+            'heartbeat': hostvars[h].monitoring_agent_heartbeat | default(true) | bool,
           }) -%}
   {%-   endif -%}
   {%- endfor -%}
   {{ agents }}
+
+# The fleet's labels as one regular expression, for rules that must ignore hosts no longer in the inventory.
+_monitoring_agent_labels_regex: "{{ _monitoring_agents | map(attribute='label') | map('regex_escape') | join('|') }}"
 
 _monitoring_bind_is_loopback: "{{ monitoring_center_bind_address in ['127.0.0.1', '::1', 'localhost'] }}"
 _monitoring_center_tls: "{{ (monitoring_center_tls_cert | length > 0) and (monitoring_center_tls_key | length > 0) }}"
 _monitoring_email: "{{ monitoring_alert_email_to | length > 0 }}"
 
 _monitoring_textfile_dir: /var/lib/monitoring/textfile
+
+# Which admin password Grafana took, salted with the host so the marker does not repeat across centers.
+_monitoring_grafana_password_marker: "{{ (inventory_hostname ~ ':' ~ monitoring_center_dir ~ ':' ~ monitoring_grafana_admin_password) | hash('sha256') }}"
 
 # The uid each center service runs as; its data and secrets are owned by it.
 _monitoring_uid:
@@ -44,9 +50,14 @@ _monitoring_ingest_routes:
       - /insert/loki/api/v1/push
 
 _monitoring_grafana_scheme: "{{ 'https' if _monitoring_center_tls | bool else 'http' }}"
+# vmauth's -tls covers its internal port too, so with TLS every check of it speaks https.
+_monitoring_vmauth_internal_scheme: "{{ _monitoring_grafana_scheme }}"
 _monitoring_external_url: >-
-  {{ monitoring_center_external_url if monitoring_center_external_url | length > 0 else
-     _monitoring_grafana_scheme ~ '://' ~ monitoring_center_bind_address ~ ':' ~ monitoring_center_grafana_port }}
+  {{ monitoring_center_external_url if monitoring_center_external_url | length > 0
+     else monitoring_grafana_environment.GF_SERVER_ROOT_URL | default(
+       _monitoring_grafana_scheme ~ '://' ~ monitoring_center_bind_address ~ ':' ~ monitoring_center_grafana_port) }}
+
+_monitoring_default_alert_names: "{{ (lookup('ansible.builtin.file', 'alerts.yml') | from_yaml).keys() | list }}"
 
 # The default alerts with the user's overrides merged in.
 _monitoring_alerts: >-
@@ -59,13 +70,13 @@ _monitoring_config_hash:
   vmauth: "{{ lookup('ansible.builtin.template', 'vmauth.yml.j2') | hash('sha256') }}"
   grafana: >-
     {{ (lookup('ansible.builtin.template', 'grafana/datasources.yml.j2')
-        ~ monitoring_grafana_admin_password ~ monitoring_center_tls_cert ~ monitoring_center_tls_key) | hash('sha256') }}
+        ~ monitoring_center_tls_cert ~ monitoring_center_tls_key) | hash('sha256') }}
   tls: "{{ (monitoring_center_tls_cert ~ monitoring_center_tls_key) | hash('sha256') }}"
   victoriametrics: "{{ lookup('ansible.builtin.template', 'victoriametrics/scrape.yml.j2') | hash('sha256') }}"
   vmalert: >-
     {{ (lookup('ansible.builtin.template', 'vmalert/fleet.yml.j2')
         ~ lookup('ansible.builtin.template', 'vmalert/defaults.yml.j2')
-        ~ (monitoring_center_rules | map('ansible.builtin.file') | join)) | hash('sha256') }}
+        ~ (query('ansible.builtin.file', *monitoring_center_rules) | join)) | hash('sha256') }}
   vmalert_logs: "{{ lookup('ansible.builtin.template', 'vmalert/heartbeats.yml.j2') | hash('sha256') }}"
   alertmanager: "{{ lookup('ansible.builtin.template', 'alertmanager/alertmanager.yml.j2') | hash('sha256') }}"
   gatus: "{{ lookup('ansible.builtin.template', 'gatus/config.yaml.j2') | hash('sha256') }}"
@@ -85,10 +96,10 @@ _monitoring_alloy_repository_key_fingerprint: B53AE77BADB630A683046005963FA27710
 # domain has expired; DomainExpiring warns 30 days ahead from the metric.
 _monitoring_uptime_endpoints: >-
   {%- set endpoints = [
-        {'name': 'grafana', 'group': 'monitoring-center', 'url': 'http://grafana:3000/api/health',
-         'interval': monitoring_uptime_interval, 'conditions': ['[STATUS] == 200']},
-        {'name': 'ingest', 'group': 'monitoring-center', 'url': 'http://vmauth:8426/health',
-         'interval': monitoring_uptime_interval, 'conditions': ['[STATUS] == 200']},
+        {'name': 'grafana', 'group': 'monitoring-center', 'url': _monitoring_grafana_scheme ~ '://grafana:3000/api/health',
+         'interval': monitoring_uptime_interval, 'conditions': ['[STATUS] == 200'], 'client': {'insecure': true}},
+        {'name': 'ingest', 'group': 'monitoring-center', 'url': _monitoring_vmauth_internal_scheme ~ '://vmauth:8426/health',
+         'interval': monitoring_uptime_interval, 'conditions': ['[STATUS] == 200'], 'client': {'insecure': true}},
       ] -%}
   {%- for check in monitoring_uptime_checks -%}
   {%-   set _ = endpoints.append({'group': 'uptime', 'interval': monitoring_uptime_interval} | combine(check)) -%}

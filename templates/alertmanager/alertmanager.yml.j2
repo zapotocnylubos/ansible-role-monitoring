@@ -33,6 +33,11 @@ route:
 
 # A host that is down is one alert, not one for each of its checks.
 inhibit_rules:
+  # When nothing gets in at all, the center is the problem, not each host.
+  - source_matchers:
+      - alertname="IngestStopped"
+    target_matchers:
+      - alertname=~"HostDown|HeartbeatMissing|DockerHeartbeatMissing"
   - source_matchers:
       - alertname="HostDown"
     target_matchers:

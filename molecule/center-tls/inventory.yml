@@ -1,0 +1,23 @@
+---
+# The center alone, with TLS from a private CA made in prepare. `remote` is an agent that is never applied: it only
+# gives the center a token to accept, which verify pushes with over HTTPS.
+all:
+  children:
+    fleet:
+      hosts:
+        instance:
+          ansible_connection: local
+          monitoring_center: true
+          monitoring_grafana_admin_password: molecule-password-not-for-production
+          monitoring_center_agents_group: fleet
+          monitoring_center_bind_address: 0.0.0.0
+          monitoring_center_tls_cert: "{{ lookup('ansible.builtin.file', '/tmp/molecule-tls/server.crt') }}"
+          monitoring_center_tls_key: "{{ lookup('ansible.builtin.file', '/tmp/molecule-tls/server.key') }}"
+          monitoring_center_publish_internal: true
+          monitoring_center_external_url: https://monitor.example.test/grafana
+          monitoring_center_evaluation_interval: 10s
+          monitoring_uptime_interval: 10s
+          monitoring_agent_scrape_interval: 10s
+        remote:
+          monitoring_agent: true
+          monitoring_agent_token: molecule-remote-token-not-for-production-0123

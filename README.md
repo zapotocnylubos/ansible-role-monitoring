@@ -30,8 +30,10 @@ variables.
 
 - Debian 12 or 13, or Ubuntu 24.04, on every host.
 - On the center: Docker Engine with the Compose plugin (for example with
-  [`geerlingguy.docker`](https://github.com/geerlingguy/ansible-role-docker)), about 2 GB of memory, and disk for
-  the retention you choose. The first start downloads Grafana's VictoriaLogs plugin from grafana.com.
+  [`geerlingguy.docker`](https://github.com/geerlingguy/ansible-role-docker)), and disk for the retention you choose.
+  The services' memory limits add up to about 3.3 GB; a small fleet uses well under half of that, and each limit is a
+  variable. The first start downloads Grafana's VictoriaLogs plugin from grafana.com.
+- On an agent that runs Docker: the Compose plugin too, for the heartbeat container.
 - A way for agents to reach the center's ingest port: a VPN such as Tailscale (recommended), TLS, or your own proxy.
 
 ## Install
@@ -46,8 +48,6 @@ roles:
 collections:
   - name: community.docker
     version: ">=3.8.0"
-  - name: community.general
-    version: ">=7.0.0"
 ```
 
 ## Quick start
@@ -89,8 +89,25 @@ Each host needs its own token of at least 32 characters, in Vault:
 openssl rand -hex 32   # once per host, into vault_monitoring_tokens
 ```
 
+Each token must be different: the center refuses to start with one shared by two hosts, and the role says which.
 A new host's token is accepted once the center has been applied with that host in the inventory, so apply the
 center too when you add a host.
+
+The center publishes Grafana and the ingest port on `127.0.0.1` only, so the agents on other machines need a way in.
+With Tailscale, serve the two ports on the tailnet from the center, once:
+
+```sh
+tailscale serve --bg --https 8427 http://127.0.0.1:8427   # agents push here
+tailscale serve --bg --https 443 http://127.0.0.1:3000    # Grafana, at https://monitor.<tailnet>.ts.net
+```
+
+and tell the center where people open Grafana, so alerts link to it:
+
+```yaml
+monitoring_center_external_url: https://monitor.tailnet-name.ts.net
+```
+
+Without Tailscale, see the TLS recipe below.
 
 ## Options
 
@@ -106,6 +123,7 @@ The ones you are most likely to change. Every option is in [`defaults/main.yml`]
 | `monitoring_labels`                 | `{}`        | Labels on all of a host's data, such as `project`.            |
 | `monitoring_agent_scrape_targets`   | `[]`        | Your apps' local `/metrics` endpoints.                        |
 | `monitoring_center_bind_address`    | `127.0.0.1` | Where the center publishes Grafana and the ingest port.       |
+| `monitoring_center_external_url`    | bind address | Where people open Grafana; alerts link to it.                |
 | `monitoring_grafana_admin_password` | required    | Grafana's admin password. In Vault.                           |
 | `monitoring_alert_email_to`         | `""`        | Where alert emails go, with the `monitoring_smtp_*` settings. |
 | `monitoring_alert_webhooks`         | `[]`        | Webhook receivers: ntfy, chat bridges, anything.              |
@@ -115,26 +133,25 @@ The ones you are most likely to change. Every option is in [`defaults/main.yml`]
 | `monitoring_center_alert_overrides` | `{}`        | Turn off or retune a default alert.                           |
 | `monitoring_metrics_retention`      | `13M`       | How long metrics are kept.                                    |
 | `monitoring_logs_retention`         | `90d`       | How long logs are kept, with `monitoring_logs_max_disk`.      |
+| `monitoring_agent_remove`           | `false`     | Remove the agent from a host (with `monitoring_agent: false`). |
 
 ## Recipes
 
-**Reach the center over Tailscale.** The center stays on loopback, and Tailscale serves its two ports on the tailnet
-with its own certificate. On the center:
-
-```sh
-tailscale serve --bg --https 8427 http://127.0.0.1:8427   # agents push here
-tailscale serve --bg --https 443 http://127.0.0.1:3000    # Grafana
-```
-
-Agents then use `monitoring_center_url: https://<center>.<tailnet>.ts.net:8427`. Who may reach the center is your
-tailnet's access policy.
-
-**TLS without a VPN.** Give the center a certificate; agents trust a private CA with `monitoring_center_ca_cert`:
+**TLS without a VPN.** Give the center a certificate and key (both, or it stays on plain HTTP and loopback). Agents
+then push to an `https://` URL with the certificate's name, and trust a private CA with `monitoring_center_ca_cert`:
 
 ```yaml
+# host_vars/monitor.yml
 monitoring_center_bind_address: 0.0.0.0
 monitoring_center_tls_cert: "{{ lookup('file', 'monitor.crt') }}"
 monitoring_center_tls_key: "{{ vault_monitor_key }}"
+monitoring_center_external_url: https://monitor.example.com:3000
+```
+
+```yaml
+# group_vars/all.yml
+monitoring_center_url: https://monitor.example.com:8427
+monitoring_center_ca_cert: "{{ lookup('file', 'ca.crt') }}"   # only for a private CA
 ```
 
 A non-loopback address without TLS is refused, unless you set `monitoring_center_allow_plain_http: true` for a home
@@ -161,10 +178,12 @@ monitoring_agent_scrape_targets:
 
 ```yaml
 monitoring_alert_webhooks:
-  - name: ntfy
-    url: https://ntfy.example.com/alerts?template=alertmanager
+  - url: https://ntfy.example.com/alerts?template=alertmanager
     token: "{{ vault_ntfy_token }}"
 ```
+
+Every alert goes to every receiver, the email and each webhook alike; there is no routing by severity or project
+yet.
 
 **Uptime, certificates and domains.** Checks run from the center, and the center's own ports are always checked:
 
@@ -178,7 +197,8 @@ monitoring_domains:
   - example.com
 ```
 
-CertificateExpiring watches every HTTPS check, and DomainExpiring every listed domain.
+Each check needs a name, a url and conditions. CertificateExpiring watches every HTTPS check, and DomainExpiring
+every listed domain, checked every six hours.
 
 **Retune or turn off an alert.**
 
@@ -213,6 +233,28 @@ backup_last_run_success{backup="db"} 1
 BackupFailed fires on a failed run, and BackupMissed when the last success is older than `monitoring_backup_max_age`
 (26 hours).
 
+**Remove the agent from a host.**
+
+```yaml
+# host_vars/old-server.yml
+monitoring_agent: false
+monitoring_agent_remove: true
+```
+
+It stops and purges Alloy and removes the agent's repository, timers, heartbeat and files; reports other jobs wrote
+into the textfile directory stay. Apply the center afterwards, or simply drop the host from the inventory, to stop
+alerting on it.
+
+**A small homelab.** Lower the limits on the center, for example:
+
+```yaml
+monitoring_victoriametrics_memory_limit: 512m
+monitoring_victorialogs_memory_limit: 512m
+monitoring_grafana_memory_limit: 256m
+monitoring_metrics_retention: 3M
+monitoring_logs_retention: 30d
+```
+
 ## What it alerts on
 
 | Alert                                                       | When                                                       |
@@ -236,15 +278,26 @@ A host that is down mutes its other alerts. Thresholds and durations are in [`fi
 
 - **The docker group.** On a host with Docker, Alloy joins the `docker` group to read container logs and metrics,
   which is root-equivalent. On a host without Docker it runs unprivileged.
-- **When the center is down**, agents keep metrics in a write-ahead log for hours and send them on its return; logs
-  are read again from the journal's and Docker's saved positions, as far back as those keep them.
+- **When the center is down**, agents keep metrics in a write-ahead log for hours and send them on its return. Logs
+  are retried for some minutes and then dropped: an outage longer than that loses the logs written during it.
 - **Log retention on the hosts** (the journal, Docker's capped logs) is your baseline's; the center keeps 90 days.
 - **Grafana's apt key**, shipped with the role, expires on 2027-08-22; a release before then ships the next one.
 - **The admin password** is set by the role whenever the variable changes.
 - **OutdatedService** needs `needrestart` on the host; the role does not install it, since it changes how apt
   restarts services.
+- **`monitoring_center_publish_internal`** publishes the internal services for debugging on fixed loopback ports:
+  8428, 9428, 8880, 9093 and 8080.
+- **Check mode on a new host** fails until the agent's first real run has installed `python3-apt` and
+  `python3-debian`.
 - **Back up the center** by stopping it and copying `/srv/monitoring/data`: Grafana's settings and Alertmanager's
   silences live there.
+
+## Keeping it current
+
+Every version is pinned in [`defaults/main.yml`](defaults/main.yml). [Renovate](https://docs.renovatebot.com/)
+(`renovate.json`) proposes each update as a pull request, Alloy's from Grafana's apt repository, which lags GitHub's
+releases, and CI tests it before you merge. Install the Renovate GitHub app on the repository to turn it on. The
+apt key is the one thing it does not update.
 
 ## Developing
 

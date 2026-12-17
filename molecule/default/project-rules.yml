@@ -1,0 +1,11 @@
+---
+# A user's rule file, loaded beside the defaults.
+groups:
+  - name: molecule-project
+    rules:
+      - alert: MoleculeProjectRule
+        expr: vector(1)
+        labels:
+          severity: info
+        annotations:
+          summary: A user's rule loads and fires

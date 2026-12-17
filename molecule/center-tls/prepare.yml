@@ -1,0 +1,17 @@
+---
+- name: Prepare
+  hosts: instance
+  gather_facts: false
+  tasks:
+    - name: Make a private CA and a certificate for monitor.example.test
+      ansible.builtin.shell: |
+        set -eu
+        mkdir -p /tmp/molecule-tls && cd /tmp/molecule-tls
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \
+          -subj /CN=molecule-ca -keyout ca.key -out ca.crt
+        openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=monitor.example.test \
+          -addext subjectAltName=DNS:monitor.example.test -keyout server.key -out server.csr
+        openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 2 \
+          -copy_extensions copy -out server.crt
+      args:
+        creates: /tmp/molecule-tls/server.crt

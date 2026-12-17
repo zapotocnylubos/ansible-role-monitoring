@@ -5,10 +5,14 @@
     that:
       - monitoring_center_url is match('^https?://')
       - monitoring_agent_token | length >= 32
-      - monitoring_host_label | length > 0
+      - monitoring_host_label is match('^[A-Za-z0-9][A-Za-z0-9._-]*$')
+      - monitoring_agent_scrape_interval is match('^([1-9][0-9]+s|[1-9][0-9]*m)$')
+      - monitoring_labels.keys() | reject('match', '^[a-zA-Z_][a-zA-Z0-9_]*$') | list | length == 0
     fail_msg: >-
-      With monitoring_agent, monitoring_center_url must be an http(s) URL and monitoring_agent_token
-      must have at least 32 characters.
+      With monitoring_agent, monitoring_center_url must be an http(s) URL; monitoring_agent_token must have at least
+      32 characters; monitoring_host_label may hold only letters, digits, dots, dashes and underscores; the keys of
+      monitoring_labels must be label names (letters, digits, underscores); and monitoring_agent_scrape_interval must
+      be 10s or longer, in seconds or minutes, since Alloy refuses a scrape timeout longer than the interval.
     quiet: true
 
 - name: Find out whether the host runs Docker
@@ -20,7 +24,9 @@
 # deb822_repository needs it, in check mode too.
 - name: Install what managing apt repositories needs
   ansible.builtin.apt:
-    name: python3-debian
+    name:
+      - python3-apt
+      - python3-debian
     state: present
 
 # The key ships with the role, so installing trusts nothing fetched at run time. It expires 2027-08-22.
@@ -191,6 +197,19 @@
     name: monitoring-host-state.service
     state: started
 
+- name: Stop the Docker heartbeat where it is turned off
+  when: not (_monitoring_agent_docker | bool and monitoring_agent_heartbeat | bool)
+  ansible.builtin.command: docker compose --project-directory /var/lib/monitoring/heartbeat down --remove-orphans
+  args:
+    removes: /var/lib/monitoring/heartbeat/compose.yml
+  changed_when: true
+
+- name: Remove the stopped heartbeat's files
+  when: not (_monitoring_agent_docker | bool and monitoring_agent_heartbeat | bool)
+  ansible.builtin.file:
+    path: /var/lib/monitoring/heartbeat
+    state: absent
+
 - name: Run the Docker heartbeat
   when:
     - _monitoring_agent_docker | bool
@@ -220,3 +239,17 @@
         state: present
         pull: missing
         remove_orphans: true
+
+# A reload or restart that Alloy did not take leaves it on the old config or stopped; find out now, not at the next
+# outage.
+- name: Apply Alloy's changes now
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait until Alloy is ready
+  when: not ansible_check_mode
+  ansible.builtin.uri:
+    url: http://127.0.0.1:12345/-/ready
+  register: monitoring_alloy_ready
+  until: monitoring_alloy_ready.status == 200
+  retries: 12
+  delay: 5

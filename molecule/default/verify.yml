@@ -113,6 +113,7 @@
       changed_when: false
       loop:
         - {what: host metrics, metric: node_uname_info}
+        - {what: systemd units, metric: node_systemd_unit_state}
         - {what: container metrics, metric: container_last_seen}
         - {what: the agent's own metrics, metric: alloy_build_info}
         - {what: an app's /metrics, metric: vm_app_version}
@@ -176,8 +177,8 @@
         return_content: true
       register: verify_alerts
       until: >-
-        verify_alerts.json | map(attribute='labels.alertname') | intersect(['Watchdog', 'BackupFailed', 'BackupMissed', 'EndpointDown'])
-        | length == 4
+        verify_alerts.json | map(attribute='labels.alertname') | intersect(['Watchdog', 'BackupFailed', 'BackupMissed', 'EndpointDown', 'MoleculeProjectRule'])
+        | length == 5
       retries: 30
       delay: 5
       failed_when: "'HostDown' in verify_alerts.json | map(attribute='labels.alertname')"

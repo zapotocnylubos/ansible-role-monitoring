@@ -3,6 +3,8 @@
 # the center reads every agent's settings through hostvars, which sees inventory variables only.
 monitoring_agent: false
 monitoring_center: false
+# Remove everything the agent installed, on a host with monitoring_agent false.
+monitoring_agent_remove: false
 
 # --- Shared ---------------------------------------------------------------------------------------
 

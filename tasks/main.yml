@@ -1,4 +1,11 @@
 ---
+- name: Refuse to both run and remove the agent
+  ansible.builtin.assert:
+    that:
+      - not (monitoring_agent | bool and monitoring_agent_remove | bool)
+    fail_msg: monitoring_agent and monitoring_agent_remove are both true; set monitoring_agent to false to remove the agent.
+    quiet: true
+
 - name: Run the center
   when: monitoring_center | bool
   ansible.builtin.include_tasks: center.yml
@@ -6,3 +13,7 @@
 - name: Run the agent
   when: monitoring_agent | bool
   ansible.builtin.include_tasks: agent.yml
+
+- name: Remove the agent
+  when: monitoring_agent_remove | bool
+  ansible.builtin.include_tasks: remove_agent.yml

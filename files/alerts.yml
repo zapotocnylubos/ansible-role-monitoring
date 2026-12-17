@@ -94,11 +94,12 @@ AgentSendFailing:
   severity: warning
   summary: "{{ $labels.host }}: the agent is failing to send some of its data"
 
-# A Docker host that sent heartbeats in the past day and has stopped.
+# A Docker host of the inventory that sent heartbeats in the past day and has stopped. Turn the heartbeat off on a host
+# and this fires once, for a day; remove a host from the inventory and it does not.
 DockerHeartbeatMissing:
   expr: >-
-    max_over_time(monitoring_log_heartbeat_lines{source="docker"}[1d])
-    unless max_over_time(monitoring_log_heartbeat_lines{source="docker"}[5m])
+    max_over_time(monitoring_log_heartbeat_lines{source="docker", host=~"$fleet"}[1d])
+    unless max_over_time(monitoring_log_heartbeat_lines{source="docker", host=~"$fleet"}[$absence])
   for: 0s
   severity: critical
   summary: "{{ $labels.host }}: no container logs arrive"
@@ -142,42 +143,45 @@ BackupMissed:
 
 RuleEvaluationFailing:
   expr: >-
-    increase(vmalert_alerting_rules_errors_total[5m]) > 0
-    or increase(vmalert_recording_rules_errors_total[5m]) > 0
+    increase(vmalert_alerting_rules_errors_total{component="monitoring-center", host="$center"}[5m]) > 0
+    or increase(vmalert_recording_rules_errors_total{component="monitoring-center", host="$center"}[5m]) > 0
   for: 5m
   severity: critical
   summary: "The monitoring cannot evaluate some of its rules"
 
 NotificationFailing:
   expr: >-
-    increase(vmalert_alerts_send_errors_total[5m]) > 0
-    or increase(alertmanager_notifications_failed_total[5m]) > 0
+    increase(vmalert_alerts_send_errors_total{component="monitoring-center", host="$center"}[5m]) > 0
+    or increase(alertmanager_notifications_failed_total{component="monitoring-center", host="$center"}[5m]) > 0
   for: 5m
   severity: critical
   summary: "The monitoring cannot send some of its notifications"
 
-# Counted at vmauth, so the center's own writes (vmalert's) do not hide that no agent gets through.
+# Counted at vmauth, so the center's own writes (vmalert's) do not hide that no agent gets through. The center's own
+# series are matched by the center's own host label, which vmauth lets no agent write, so none can push a look-alike.
 IngestStopped:
-  expr: sum(rate(vmauth_user_requests_total[5m])) == 0 or absent(vmauth_user_requests_total)
+  expr: >-
+    sum(rate(vmauth_user_requests_total{component="monitoring-center", host="$center"}[5m])) == 0
+    or absent(vmauth_user_requests_total{component="monitoring-center", host="$center"})
   for: 10m
   severity: critical
   summary: "The monitoring takes in nothing from any agent"
 
 EndpointDown:
-  expr: gatus_results_endpoint_success == 0
+  expr: gatus_results_endpoint_success{component="monitoring-center", host="$center"} == 0
   for: 2m
   severity: critical
   summary: "{{ $labels.name }} is down"
 
 CertificateExpiring:
-  expr: gatus_results_certificate_expiration_seconds < $threshold
+  expr: gatus_results_certificate_expiration_seconds{component="monitoring-center", host="$center", group!="domains"} < $threshold
   threshold: 14d
   for: 0s
   severity: warning
   summary: "The certificate of {{ $labels.name }} expires in {{ $value | humanizeDuration }}"
 
 DomainExpiring:
-  expr: gatus_results_domain_expiration_seconds < $threshold
+  expr: gatus_results_domain_expiration_seconds{component="monitoring-center", host="$center"} < $threshold
   threshold: 30d
   for: 0s
   severity: warning

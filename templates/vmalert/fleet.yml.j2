@@ -7,7 +7,7 @@ groups:
 {% for agent in _monitoring_agents %}
 {%   if _monitoring_alerts.HostDown.enabled | default(true) | bool %}
       - alert: HostDown
-        expr: absent_over_time(up{job="node", host={{ agent.label | to_json }}}[{{ monitoring_center_absence_window }}])
+        expr: {{ ('absent_over_time(up{job="node", host="' ~ agent.label ~ '"}[' ~ monitoring_center_absence_window ~ '])') | to_json }}
         for: {{ _monitoring_alerts.HostDown.for }}
         labels:
           severity: {{ _monitoring_alerts.HostDown.severity }}
@@ -15,9 +15,9 @@ groups:
         annotations:
           summary: {{ (agent.label ~ ': no metrics for ' ~ monitoring_center_absence_window) | to_json }}
 {%   endif %}
-{%   if _monitoring_alerts.HeartbeatMissing.enabled | default(true) | bool %}
+{%   if _monitoring_alerts.HeartbeatMissing.enabled | default(true) | bool and agent.heartbeat %}
       - alert: HeartbeatMissing
-        expr: absent_over_time(monitoring_log_heartbeat_lines{source="journal", host={{ agent.label | to_json }}}[{{ monitoring_center_absence_window }}])
+        expr: {{ ('absent_over_time(monitoring_log_heartbeat_lines{source="journal", host="' ~ agent.label ~ '"}[' ~ monitoring_center_absence_window ~ '])') | to_json }}
         for: {{ _monitoring_alerts.HeartbeatMissing.for }}
         labels:
           severity: {{ _monitoring_alerts.HeartbeatMissing.severity }}

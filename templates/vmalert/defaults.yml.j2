@@ -5,7 +5,10 @@ groups:
     rules:
 {% for name, alert in _monitoring_alerts.items() if alert.expr is defined and alert.enabled | default(true) | bool %}
       - alert: {{ name }}
-        expr: {{ alert.expr | replace('$threshold', alert.threshold | default('') | string) | to_json }}
+        expr: {{ alert.expr | replace('$threshold', alert.threshold | default('') | string)
+                 | replace('$fleet', _monitoring_agent_labels_regex or '^$')
+                 | replace('$absence', monitoring_center_absence_window)
+                 | replace('$center', monitoring_host_label) | to_json }}
         for: {{ alert.for }}
         labels:
           severity: {{ alert.severity }}

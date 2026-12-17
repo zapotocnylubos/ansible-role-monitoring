@@ -1,0 +1,64 @@
+---
+# Undoes agent.yml. Files other roles wrote into the textfile directory, such as backup reports, are left alone.
+- name: Stop the heartbeat container
+  ansible.builtin.command: docker compose --project-directory /var/lib/monitoring/heartbeat down --remove-orphans
+  args:
+    removes: /var/lib/monitoring/heartbeat/compose.yml
+  changed_when: true
+
+- name: Stop the agent's timers
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+  loop:
+    - monitoring-heartbeat.timer
+    - monitoring-host-state.timer
+  register: monitoring_remove_timers
+  failed_when:
+    - monitoring_remove_timers is failed
+    - "'Could not find the requested service' not in monitoring_remove_timers.msg | default('')"
+
+- name: Stop Alloy
+  ansible.builtin.systemd_service:
+    name: alloy
+    state: stopped
+    enabled: false
+  register: monitoring_remove_alloy
+  failed_when:
+    - monitoring_remove_alloy is failed
+    - "'Could not find the requested service' not in monitoring_remove_alloy.msg | default('')"
+
+- name: Remove Alloy
+  ansible.builtin.apt:
+    name: alloy
+    state: absent
+    purge: true
+
+- name: Remove Grafana's apt repository
+  ansible.builtin.deb822_repository:
+    name: grafana
+    state: absent
+
+- name: Remove the agent's files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/apt/preferences.d/alloy
+    - /etc/alloy
+    - /var/lib/alloy
+    - /etc/systemd/system/alloy.service.d
+    - /etc/systemd/system/monitoring-heartbeat.service
+    - /etc/systemd/system/monitoring-heartbeat.timer
+    - /etc/systemd/system/monitoring-host-state.service
+    - /etc/systemd/system/monitoring-host-state.timer
+    - /usr/local/libexec/monitoring
+    - /var/lib/monitoring/heartbeat
+    - "{{ _monitoring_textfile_dir }}/host-state.prom"
+  register: monitoring_remove_files
+
+- name: Forget the removed units  # noqa: no-handler - removal has no later point for a handler to run at
+  when: monitoring_remove_files is changed
+  ansible.builtin.systemd_service:
+    daemon_reload: true

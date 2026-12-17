@@ -12,15 +12,63 @@
       and monitoring_alert_email_to needs monitoring_smtp_host and monitoring_smtp_from.
     quiet: true
 
-- name: Check every agent of the fleet
+# The messages name hosts, never tokens.
+- name: Check that every agent has a token and a label of its own
+  vars:
+    short: "{{ _monitoring_agents | rejectattr('token', 'match', '^.{32,}$') | map(attribute='inventory_name') | list }}"
+    shared: >-
+      {%- set hosts = [] -%}
+      {%- for agent in _monitoring_agents -%}
+      {%-   if _monitoring_agents | selectattr('token', 'equalto', agent.token) | list | length > 1 -%}
+      {%-     set _ = hosts.append(agent.inventory_name) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ hosts }}
+    bad_labels: "{{ _monitoring_agents | map(attribute='label') | reject('match', '^[A-Za-z0-9][A-Za-z0-9._-]*$') | list }}"
+    duplicate_labels: >-
+      {%- set found = [] -%}
+      {%- for agent in _monitoring_agents -%}
+      {%-   if _monitoring_agents | selectattr('label', 'equalto', agent.label) | list | length > 1 -%}
+      {%-     set _ = found.append(agent.label) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ found | unique }}
   ansible.builtin.assert:
     that:
-      - _monitoring_agents | map(attribute='label') | unique | length == _monitoring_agents | length
-      - _monitoring_agents | rejectattr('token', 'match', '^.{32,}$') | list | length == 0
+      - short | length == 0
+      - shared | length == 0
+      - duplicate_labels | length == 0
+      - bad_labels | length == 0
+      - _monitoring_agents | rejectattr('inventory_name', 'equalto', inventory_hostname)
+        | selectattr('label', 'equalto', monitoring_host_label) | list | length == 0
     fail_msg: >-
-      Every host with monitoring_agent needs a unique monitoring_host_label and a monitoring_agent_token of at least
-      32 characters, set in inventory. Hosts without a valid token:
-      {{ _monitoring_agents | rejectattr('token', 'match', '^.{32,}$') | map(attribute='inventory_name') | join(', ') }}
+      Every host with monitoring_agent needs its own monitoring_agent_token of at least 32 characters and its own
+      monitoring_host_label, set in inventory.
+      {{ ('Token missing or too short: ' ~ (short | join(', ')) ~ '.') if short else '' }}
+      {{ ('Token shared (vmauth refuses it): ' ~ (shared | join(', ')) ~ '.') if shared else '' }}
+      {{ ('Label used more than once: ' ~ (duplicate_labels | join(', ')) ~ '.') if duplicate_labels else '' }}
+      {{ ('Another host uses the center\'s own label ' ~ monitoring_host_label ~ ', which marks the center\'s series.')
+         if _monitoring_agents | rejectattr('inventory_name', 'equalto', inventory_hostname)
+            | selectattr('label', 'equalto', monitoring_host_label) | list else '' }}
+      {{ ('Label not made of letters, digits, dots, dashes and underscores: ' ~ (bad_labels | join(', ')) ~ '.') if bad_labels else '' }}
+    quiet: true
+
+- name: Check the uptime checks, rule files, dashboards and alert overrides
+  vars:
+    unknown_alerts: "{{ monitoring_center_alert_overrides.keys() | difference(_monitoring_default_alert_names) }}"
+    rule_names: "{{ monitoring_center_rules | map('basename') | list }}"
+  ansible.builtin.assert:
+    that:
+      - monitoring_uptime_checks | rejectattr('name', 'defined') | list | length == 0
+      - monitoring_uptime_checks | rejectattr('url', 'defined') | list | length == 0
+      - monitoring_uptime_checks | rejectattr('conditions', 'defined') | list | length == 0
+      - unknown_alerts | length == 0
+      - rule_names | unique | length == rule_names | length
+      - _monitoring_user_dashboards | selectattr('folder', 'equalto', 'Monitoring') | list | length == 0
+    fail_msg: >-
+      Each of monitoring_uptime_checks needs a name, a url and conditions (Gatus refuses to start otherwise).
+      monitoring_center_alert_overrides may only name default alerts{{ (': unknown ' ~ (unknown_alerts | join(', '))) if unknown_alerts else '' }}.
+      monitoring_center_rules files need distinct names, and no dashboard may go in the role's Monitoring folder.
     quiet: true
 
 - name: Warn that alerts go nowhere
@@ -148,6 +196,21 @@
     mode: "0644"
     directory_mode: "0755"
 
+- name: Find the role's dashboards on the host
+  ansible.builtin.find:
+    paths: "{{ monitoring_center_dir }}/config/grafana/dashboards/Monitoring"
+    patterns: "*.json"
+  register: monitoring_center_role_dashboards
+
+- name: Remove the role's dashboards it no longer ships
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{ monitoring_center_role_dashboards.files | map(attribute='path') | map('basename')
+       | difference(query('ansible.builtin.fileglob', role_path ~ '/files/dashboards/*.json') | map('basename'))
+       | map('regex_replace', '^', monitoring_center_dir ~ '/config/grafana/dashboards/Monitoring/') }}
+
 - name: Create the folders of the user's dashboards
   ansible.builtin.file:
     path: "{{ monitoring_center_dir }}/config/grafana/dashboards/{{ item }}"
@@ -268,41 +331,68 @@
 # VictoriaLogs' and Gatus' images have no shell for a health check of their own.
 - name: Wait until VictoriaLogs and Gatus are healthy
   when: not ansible_check_mode
-  ansible.builtin.command: >-
-    docker compose --project-directory {{ monitoring_center_dir }}
-    exec -T victoriametrics wget -qO- {{ item }}
-  loop:
-    - http://victorialogs:9428/health
-    - http://gatus:8080/health
-  register: monitoring_center_health
-  until: monitoring_center_health.rc == 0
-  retries: "{{ (monitoring_wait_timeout | int / 5) | int }}"
-  delay: 5
-  changed_when: false
+  block:
+    - name: Wait until VictoriaLogs and Gatus answer
+      ansible.builtin.command: >-
+        docker compose --project-directory {{ monitoring_center_dir }}
+        exec -T victoriametrics wget -qO- http://{{ item }}/health
+      loop:
+        - victorialogs:9428
+        - gatus:8080
+      register: monitoring_center_health
+      until: monitoring_center_health.rc == 0
+      retries: "{{ (monitoring_wait_timeout | int / 5) | int }}"
+      delay: 5
+      changed_when: false
+  rescue:
+    - name: Read the logs of the services that did not come up
+      ansible.builtin.command: >-
+        docker compose --project-directory {{ monitoring_center_dir }} logs --no-color --tail 20 victorialogs gatus
+      register: monitoring_center_logs
+      changed_when: false
+      failed_when: false
 
-# Grafana applies the admin password only when it creates its database.
+    - name: Fail with their logs
+      ansible.builtin.fail:
+        msg: "VictoriaLogs or Gatus did not come up. Their last log lines:\n{{ monitoring_center_logs.stdout }}"
+
+# Grafana applies the admin password only when it creates its database, so the role sets it, and records that it did
+# in a root-only marker: a reset that failed is tried again on the next run.
+- name: Read which admin password Grafana last took
+  ansible.builtin.slurp:
+    src: "{{ monitoring_center_dir }}/secrets/.grafana-admin-password-set"
+  register: monitoring_grafana_password_marker
+  failed_when: false
+
 - name: Set Grafana's admin password
   when:
     - not ansible_check_mode
-    - monitoring_center_secrets.results | selectattr('item.name', 'equalto', 'grafana-admin-password') | selectattr('changed') | list | length > 0
-  ansible.builtin.command:
-    cmd: >-
-      docker compose --project-directory {{ monitoring_center_dir }}
-      exec -T grafana grafana cli --homepath /usr/share/grafana admin reset-admin-password --password-from-stdin
-    stdin: "{{ monitoring_grafana_admin_password }}"
-    stdin_add_newline: false
-  no_log: true
-  register: monitoring_grafana_password_reset
-  changed_when: true
-  failed_when: false
+    - (monitoring_grafana_password_marker.content | default('') | b64decode) != _monitoring_grafana_password_marker
+  block:
+    - name: Reset Grafana's admin password
+      ansible.builtin.command:
+        cmd: >-
+          docker compose --project-directory {{ monitoring_center_dir }}
+          exec -T grafana grafana cli --homepath /usr/share/grafana admin reset-admin-password --password-from-stdin
+        stdin: "{{ monitoring_grafana_admin_password }}"
+        stdin_add_newline: false
+      no_log: true
+      register: monitoring_grafana_password_reset
+      changed_when: true
+      failed_when: false
 
-# The reset above hides its result, which holds the password; its error output does not.
-- name: Check that Grafana took the admin password
-  when: monitoring_grafana_password_reset is not skipped
-  ansible.builtin.assert:
-    that:
-      - monitoring_grafana_password_reset.rc == 0
-    fail_msg: "Grafana refused the admin password: {{ monitoring_grafana_password_reset.stderr | default('') }}"
-    quiet: true
+    # The reset above hides its result, which holds the password; its error output does not.
+    - name: Check that Grafana took the admin password
+      ansible.builtin.assert:
+        that:
+          - monitoring_grafana_password_reset.rc == 0
+        fail_msg: "Grafana refused the admin password: {{ monitoring_grafana_password_reset.stderr | default('') }}"
+        quiet: true
 
-# Milestone 4: vmalert, Alertmanager, the rules. Milestone 5: Gatus. Milestone 6: dashboards.
+    - name: Record that Grafana took it
+      ansible.builtin.copy:
+        content: "{{ _monitoring_grafana_password_marker }}"
+        dest: "{{ monitoring_center_dir }}/secrets/.grafana-admin-password-set"
+        owner: root
+        group: root
+        mode: "0600"

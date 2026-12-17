@@ -17,6 +17,8 @@ local.file "token" {
 // --- Metrics -------------------------------------------------------------------------------------
 
 prometheus.exporter.unix "host" {
+  enable_collectors = ["systemd"]
+
   textfile {
     directory = {{ _monitoring_textfile_dir | to_json }}
   }
@@ -72,6 +74,8 @@ prometheus.exporter.cadvisor "containers" {
   docker_host      = "unix:///var/run/docker.sock"
   docker_only      = true
   storage_duration = "5m"
+  // Container labels hold build and config details, not data worth storing.
+  store_container_labels = false
 }
 
 discovery.relabel "cadvisor" {
