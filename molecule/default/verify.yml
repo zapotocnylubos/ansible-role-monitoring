@@ -22,8 +22,8 @@
         containers: "{{ verify_ps.stdout_lines | map('from_json') | list }}"
       ansible.builtin.assert:
         that:
-          - containers | length == 7
-          - containers | selectattr('State', 'equalto', 'running') | list | length == 7
+          - containers | length == 8
+          - containers | selectattr('State', 'equalto', 'running') | list | length == 8
           - containers | selectattr('Health', 'equalto', 'healthy') | list | length == 6
         fail_msg: "{{ containers | items2dict(key_name='Service', value_name='Status') | to_json }}"
 
@@ -162,22 +162,22 @@
     - name: Report a backup that failed long ago
       ansible.builtin.copy:
         content: |
-          backup_last_run_timestamp_seconds{job="molecule"} 1000000000
-          backup_last_success_timestamp_seconds{job="molecule"} 1000000000
-          backup_last_run_success{job="molecule"} 0
+          backup_last_run_timestamp_seconds{backup="molecule"} 1000000000
+          backup_last_success_timestamp_seconds{backup="molecule"} 1000000000
+          backup_last_run_success{backup="molecule"} 0
         dest: /var/lib/monitoring/textfile/backup-molecule.prom
         owner: root
         group: root
         mode: "0644"
 
-    - name: Watchdog, BackupFailed and BackupMissed fire, and HostDown does not
+    - name: Watchdog, BackupFailed, BackupMissed and EndpointDown fire, and HostDown does not
       ansible.builtin.uri:
         url: http://127.0.0.1:9093/api/v2/alerts?active=true
         return_content: true
       register: verify_alerts
       until: >-
-        verify_alerts.json | map(attribute='labels.alertname') | intersect(['Watchdog', 'BackupFailed', 'BackupMissed'])
-        | length == 3
+        verify_alerts.json | map(attribute='labels.alertname') | intersect(['Watchdog', 'BackupFailed', 'BackupMissed', 'EndpointDown'])
+        | length == 4
       retries: 30
       delay: 5
       failed_when: "'HostDown' in verify_alerts.json | map(attribute='labels.alertname')"
@@ -192,6 +192,18 @@
             == ['/alerts', '/deadman']
       retries: 30
       delay: 5
+
+    - name: Only the closed port is down; the center's own checks are up
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8080/api/v1/endpoints/statuses
+        return_content: true
+      register: verify_uptime
+      until: verify_uptime.json | selectattr('results', 'defined') | map(attribute='results') | map('length') | min > 0
+      retries: 20
+      delay: 3
+      failed_when: >-
+        verify_uptime.json | selectattr('results', 'defined')
+        | rejectattr('name', 'equalto', 'closed-port') | map(attribute='results') | map('last') | rejectattr('success') | list | length > 0
 
     - name: Grafana's data sources are healthy
       ansible.builtin.uri:

@@ -28,6 +28,7 @@ _monitoring_uid:
   vmauth: 65534
   vmalert: 65534
   alertmanager: 65534
+  gatus: 65534
   grafana: 472
 
 # What an agent token may reach: pushes only, never a query.
@@ -67,6 +68,7 @@ _monitoring_config_hash:
         ~ (monitoring_center_rules | map('ansible.builtin.file') | join)) | hash('sha256') }}
   vmalert_logs: "{{ lookup('ansible.builtin.template', 'vmalert/heartbeats.yml.j2') | hash('sha256') }}"
   alertmanager: "{{ lookup('ansible.builtin.template', 'alertmanager/alertmanager.yml.j2') | hash('sha256') }}"
+  gatus: "{{ lookup('ansible.builtin.template', 'gatus/config.yaml.j2') | hash('sha256') }}"
 
 # The agent collects from Docker when told to, or when its socket exists (set by the agent's tasks).
 _monitoring_agent_docker: >-
@@ -77,3 +79,22 @@ _monitoring_agent_docker: >-
 _monitoring_alloy_labels: "{{ monitoring_labels | combine({'host': monitoring_host_label}) }}"
 
 _monitoring_alloy_repository_key_fingerprint: B53AE77BADB630A683046005963FA27710458545
+
+# Gatus endpoints: the center's own two ports always, the user's checks, and one per watched domain.
+# Domain expiry goes through RDAP or WHOIS, which refuses intervals under 5 minutes. Its condition fails only once the
+# domain has expired; DomainExpiring warns 30 days ahead from the metric.
+_monitoring_uptime_endpoints: >-
+  {%- set endpoints = [
+        {'name': 'grafana', 'group': 'monitoring-center', 'url': 'http://grafana:3000/api/health',
+         'interval': monitoring_uptime_interval, 'conditions': ['[STATUS] == 200']},
+        {'name': 'ingest', 'group': 'monitoring-center', 'url': 'http://vmauth:8426/health',
+         'interval': monitoring_uptime_interval, 'conditions': ['[STATUS] == 200']},
+      ] -%}
+  {%- for check in monitoring_uptime_checks -%}
+  {%-   set _ = endpoints.append({'group': 'uptime', 'interval': monitoring_uptime_interval} | combine(check)) -%}
+  {%- endfor -%}
+  {%- for domain in monitoring_domains -%}
+  {%-   set _ = endpoints.append({'name': 'domain ' ~ domain, 'group': 'domains', 'url': 'https://' ~ domain,
+                                  'interval': '6h', 'conditions': ['[DOMAIN_EXPIRATION] > 0']}) -%}
+  {%- endfor -%}
+  {{ endpoints }}

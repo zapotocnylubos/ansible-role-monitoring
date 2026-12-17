@@ -227,6 +227,30 @@ services:
         limits:
           memory: {{ monitoring_alertmanager_memory_limit }}
 
+  # Built from scratch, so it has no health check of its own; the role waits for its /health instead.
+  gatus:
+    <<: *hardening
+    image: {{ monitoring_gatus_image }}
+    user: "{{ _monitoring_uid.gatus }}:{{ _monitoring_uid.gatus }}"
+    labels:
+      config_hash: "{{ _monitoring_config_hash.gatus }}"
+    environment:
+      GATUS_CONFIG_PATH: /config/config.yaml
+    volumes:
+      - ./config/gatus:/config:ro
+      - ./data/gatus:/data
+    # Lets a check reach a service on the center's host.
+    extra_hosts:
+      - host.docker.internal:host-gateway
+{% if monitoring_center_publish_internal %}
+    ports:
+      - 127.0.0.1:8080:8080
+{% endif %}
+    deploy:
+      resources:
+        limits:
+          memory: {{ monitoring_gatus_memory_limit }}
+
   grafana:
     <<: *hardening
     image: {{ monitoring_grafana_image }}

@@ -214,6 +214,9 @@ argument_specs:
       monitoring_alertmanager_memory_limit:
         type: str
         description: Alertmanager's memory limit.
+      monitoring_gatus_memory_limit:
+        type: str
+        description: Gatus' memory limit.
       monitoring_grafana_memory_limit:
         type: str
         description: Grafana's memory limit.

@@ -24,6 +24,15 @@ all:
       monitoring_agent_scrape_interval: 10s
       # A stub webhook on the runner, reached from Alertmanager's container through host-gateway.
       monitoring_center_deadman_url: http://host.docker.internal:18999/deadman
+      # A closed port, so EndpointDown fires.
+      monitoring_uptime_checks:
+        - name: closed-port
+          url: tcp://127.0.0.1:1
+          conditions:
+            - "[CONNECTED] == true"
+      monitoring_center_alert_overrides:
+        EndpointDown:
+          for: 0s
       monitoring_alert_webhooks:
         - name: molecule
           url: http://host.docker.internal:18999/alerts

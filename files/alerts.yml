@@ -131,14 +131,14 @@ BackupFailed:
   expr: backup_last_run_success == 0
   for: 0s
   severity: critical
-  summary: "{{ $labels.host }}: backup {{ $labels.job }} failed"
+  summary: "{{ $labels.host }}: backup {{ $labels.backup }} failed"
 
 BackupMissed:
   expr: time() - backup_last_success_timestamp_seconds > $threshold
   threshold: 26h
   for: 0s
   severity: critical
-  summary: "{{ $labels.host }}: backup {{ $labels.job }} has not succeeded in time"
+  summary: "{{ $labels.host }}: backup {{ $labels.backup }} has not succeeded in time"
 
 RuleEvaluationFailing:
   expr: >-
@@ -162,6 +162,26 @@ IngestStopped:
   for: 10m
   severity: critical
   summary: "The monitoring takes in nothing from any agent"
+
+EndpointDown:
+  expr: gatus_results_endpoint_success == 0
+  for: 2m
+  severity: critical
+  summary: "{{ $labels.name }} is down"
+
+CertificateExpiring:
+  expr: gatus_results_certificate_expiration_seconds < $threshold
+  threshold: 14d
+  for: 0s
+  severity: warning
+  summary: "The certificate of {{ $labels.name }} expires in {{ $value | humanizeDuration }}"
+
+DomainExpiring:
+  expr: gatus_results_domain_expiration_seconds < $threshold
+  threshold: 30d
+  for: 0s
+  severity: warning
+  summary: "{{ $labels.name }} expires in {{ $value | humanizeDuration }}"
 
 # Always firing, sent to the dead-man URL every minute: when the pings stop, the outside check alerts.
 Watchdog:

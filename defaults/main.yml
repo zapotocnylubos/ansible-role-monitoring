@@ -123,6 +123,7 @@ monitoring_victorialogs_memory_limit: 1g
 monitoring_vmauth_memory_limit: 128m
 monitoring_vmalert_memory_limit: 256m
 monitoring_alertmanager_memory_limit: 128m
+monitoring_gatus_memory_limit: 64m
 monitoring_grafana_memory_limit: 512m
 
 # Logs Docker keeps on the host per container, and how long to wait for the stack to be healthy.

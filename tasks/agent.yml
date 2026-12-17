@@ -17,6 +17,12 @@
     path: /var/run/docker.sock
   register: monitoring_docker_socket
 
+# deb822_repository needs it, in check mode too.
+- name: Install what managing apt repositories needs
+  ansible.builtin.apt:
+    name: python3-debian
+    state: present
+
 # The key ships with the role, so installing trusts nothing fetched at run time. It expires 2027-08-22.
 - name: Add Grafana's apt repository
   ansible.builtin.deb822_repository:

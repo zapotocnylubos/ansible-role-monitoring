@@ -81,9 +81,9 @@ directory, atomically (a temporary file, then a rename). The role documents and 
 | `host_packages_held{package}`                  | this role's timer              | held for longer than 7 days          |
 | `host_upgrades_pending{package}`               | this role's timer              | a watched package (default: `docker-ce`, `containerd.io`, `linux-image-*`) has an upgrade waiting longer than 7 days |
 | `host_services_outdated{service}`              | this role's timer (needrestart) | for longer than 7 days               |
-| `backup_last_run_timestamp_seconds{job}`       | a backup job                   | older than `monitoring_backup_max_age` |
-| `backup_last_success_timestamp_seconds{job}`   | a backup job                   | older than `monitoring_backup_max_age` |
-| `backup_last_run_success{job}`                 | a backup job                   | 0                                    |
+| `backup_last_run_timestamp_seconds{backup}`       | a backup job                   | older than `monitoring_backup_max_age` |
+| `backup_last_success_timestamp_seconds{backup}`   | a backup job                   | older than `monitoring_backup_max_age` |
+| `backup_last_run_success{backup}`                 | a backup job                   | 0                                    |
 
 A systemd timer in the role writes the `host_*` files every 15 minutes (H9). `host_upgrades_pending` covers what
 `apt-mark showhold` does not: packages that unattended-upgrades leaves out. The backup names are the interface a
@@ -323,6 +323,9 @@ Tried against the pinned images before relying on them:
   vmauth's `/metrics` and `/debug/pprof` are not on the public port either.
 - VictoriaLogs' image has no shell, so it has no health check of its own; the role checks `/health` from the
   victoriametrics container.
+- A textfile metric's label named `job` collides with the scrape's own and becomes `exported_job`, so the backup
+  metrics name their job `backup`. Alloy names its exporters' jobs `integrations/*` whatever `job_name` says, so the
+  agent relabels them to `node`, `cadvisor` and `alloy`.
 - A numeric `user` without a group runs with group 0, so each service runs as `uid:gid` to read its group-owned
   secrets.
 - vmalert takes one datasource URL, so log rules run in a second vmalert (`vmalert-logs`) that only records each

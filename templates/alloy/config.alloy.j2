@@ -31,8 +31,18 @@ prometheus.exporter.unix "host" {
   }
 }
 
+// Alloy names its exporters' jobs integrations/*; the alerts and dashboards use these fixed names instead.
+discovery.relabel "host" {
+  targets = prometheus.exporter.unix.host.targets
+
+  rule {
+    target_label = "job"
+    replacement  = "node"
+  }
+}
+
 prometheus.scrape "host" {
-  targets         = prometheus.exporter.unix.host.targets
+  targets         = discovery.relabel.host.output
   job_name        = "node"
   scrape_interval = {{ monitoring_agent_scrape_interval | to_json }}
   forward_to      = [prometheus.remote_write.center.receiver]
@@ -41,8 +51,17 @@ prometheus.scrape "host" {
 // Alloy's own health: failed sends and a growing WAL are alerts at the center.
 prometheus.exporter.self "alloy" { }
 
+discovery.relabel "alloy" {
+  targets = prometheus.exporter.self.alloy.targets
+
+  rule {
+    target_label = "job"
+    replacement  = "alloy"
+  }
+}
+
 prometheus.scrape "alloy" {
-  targets         = prometheus.exporter.self.alloy.targets
+  targets         = discovery.relabel.alloy.output
   job_name        = "alloy"
   scrape_interval = {{ monitoring_agent_scrape_interval | to_json }}
   forward_to      = [prometheus.remote_write.center.receiver]
@@ -55,8 +74,17 @@ prometheus.exporter.cadvisor "containers" {
   storage_duration = "5m"
 }
 
+discovery.relabel "cadvisor" {
+  targets = prometheus.exporter.cadvisor.containers.targets
+
+  rule {
+    target_label = "job"
+    replacement  = "cadvisor"
+  }
+}
+
 prometheus.scrape "containers" {
-  targets         = prometheus.exporter.cadvisor.containers.targets
+  targets         = discovery.relabel.cadvisor.output
   job_name        = "cadvisor"
   scrape_interval = {{ monitoring_agent_scrape_interval | to_json }}
   forward_to      = [prometheus.relabel.containers.receiver]

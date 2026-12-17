@@ -1,0 +1,9 @@
+# {{ ansible_managed }}
+# Gatus checks from the center and exposes the results; vmalert alerts on them, so every alert takes one path.
+metrics: true
+
+storage:
+  type: sqlite
+  path: /data/gatus.db
+
+endpoints: {{ _monitoring_uptime_endpoints | to_nice_json(indent=2) | indent(2) }}

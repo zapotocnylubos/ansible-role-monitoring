@@ -55,6 +55,8 @@
       mode: "0755"
     - path: config/vmalert-logs
       mode: "0755"
+    - path: config/gatus
+      mode: "0755"
     - path: secrets
       mode: "0755"
     - path: data
@@ -71,6 +73,9 @@
       mode: "0750"
     - path: data/alertmanager
       owner: "{{ _monitoring_uid.alertmanager }}"
+      mode: "0750"
+    - path: data/gatus
+      owner: "{{ _monitoring_uid.gatus }}"
       mode: "0750"
   loop_control:
     label: "{{ monitoring_center_dir }}/{{ item.path }}"
@@ -173,6 +178,14 @@
     group: root
     mode: "0644"
 
+- name: Write the uptime checks
+  ansible.builtin.template:
+    src: gatus/config.yaml.j2
+    dest: "{{ monitoring_center_dir }}/config/gatus/config.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+
 - name: Write the compose file
   ansible.builtin.template:
     src: compose.yml.j2
@@ -194,14 +207,17 @@
     wait: true
     wait_timeout: "{{ monitoring_wait_timeout }}"
 
-# VictoriaLogs' image has no shell for a health check of its own.
-- name: Wait until VictoriaLogs is healthy
+# VictoriaLogs' and Gatus' images have no shell for a health check of their own.
+- name: Wait until VictoriaLogs and Gatus are healthy
   when: not ansible_check_mode
   ansible.builtin.command: >-
     docker compose --project-directory {{ monitoring_center_dir }}
-    exec -T victoriametrics wget -qO- http://victorialogs:9428/health
-  register: monitoring_victorialogs_health
-  until: monitoring_victorialogs_health.rc == 0
+    exec -T victoriametrics wget -qO- {{ item }}
+  loop:
+    - http://victorialogs:9428/health
+    - http://gatus:8080/health
+  register: monitoring_center_health
+  until: monitoring_center_health.rc == 0
   retries: "{{ (monitoring_wait_timeout | int / 5) | int }}"
   delay: 5
   changed_when: false

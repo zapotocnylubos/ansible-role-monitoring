@@ -11,6 +11,7 @@ scrape_configs:
      'vmalert': 'vmalert:8880',
      'vmalert-logs': 'vmalert-logs:8880',
      'alertmanager': 'alertmanager:9093',
+     'gatus': 'gatus:8080',
    }.items() %}
   - job_name: {{ job }}
     static_configs:
