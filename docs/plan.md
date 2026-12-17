@@ -309,7 +309,7 @@ Expected time on one runner: 8 to 12 minutes, most of it pulling images.
 4. **Done.** Alerting: vmalert, Alertmanager, the default rules, per-host absence, inhibition, Watchdog to the dead-man URL.
 5. **Done.** Uptime: Gatus, its alerts, certificate and domain expiry.
 6. **Done.** Dashboards.
-7. README with recipes (homelab over Tailscale serve, a company with per-project labels, TLS, ntfy), CHANGELOG,
+7. **README done; release waiting.** README with recipes (homelab over Tailscale serve, a company with per-project labels, TLS, ntfy), CHANGELOG,
    1.0.0.
 
 ## Established while building
