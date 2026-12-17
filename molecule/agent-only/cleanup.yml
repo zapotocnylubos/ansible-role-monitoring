@@ -4,6 +4,8 @@
   become: true
   gather_facts: false
   tasks:
-    - name: Nothing to clean up until the agent runs
-      ansible.builtin.debug:
-        msg: Milestone 3 removes Alloy and its files here.
+    - name: Stop the stub ingest endpoint
+      ansible.builtin.systemd_service:
+        name: monitoring-stub
+        state: stopped
+      failed_when: false

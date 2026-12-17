@@ -1,0 +1,9 @@
+# {{ ansible_managed }}
+# Alloy only reads the host; it writes only its WAL and positions under /var/lib/alloy.
+[Service]
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+ReadWritePaths=/var/lib/alloy
+MemoryMax={{ monitoring_agent_memory_max }}

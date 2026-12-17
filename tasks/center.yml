@@ -141,7 +141,7 @@
 - name: Set Grafana's admin password
   when:
     - not ansible_check_mode
-    - monitoring_center_secrets.results | selectattr('item.name', 'equalto', 'grafana-admin-password') | selectattr('changed') | list
+    - monitoring_center_secrets.results | selectattr('item.name', 'equalto', 'grafana-admin-password') | selectattr('changed') | list | length > 0
   ansible.builtin.command:
     cmd: >-
       docker compose --project-directory {{ monitoring_center_dir }}

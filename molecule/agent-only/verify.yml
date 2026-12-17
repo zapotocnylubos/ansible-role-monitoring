@@ -1,11 +1,52 @@
 ---
-# Milestone 3 starts a stub ingest endpoint in prepare and asserts here that it received metric and log pushes
-# carrying the bearer token.
 - name: Verify
   hosts: all
   become: true
   gather_facts: false
+  vars:
+    received: /var/tmp/monitoring-stub.jsonl
   tasks:
-    - name: Nothing to verify until the agent runs
-      ansible.builtin.debug:
-        msg: Milestone 3 adds the first checks.
+    - name: Alloy is running
+      ansible.builtin.systemd_service:
+        name: alloy
+      register: verify_alloy
+      failed_when: verify_alloy.status.ActiveState != 'active'
+
+    - name: Wait for metric and log pushes to reach the stub
+      ansible.builtin.slurp:
+        src: "{{ received }}"
+      register: verify_received
+      until: >-
+        verify_received.content is defined
+        and (verify_received.content | b64decode).splitlines() | map('from_json') | map(attribute='path') | unique | length >= 2
+      retries: 30
+      delay: 2
+      failed_when: false
+
+    - name: Every push went to the right path, with this host's token
+      vars:
+        pushes: "{{ (verify_received.content | default('') | b64decode).splitlines() | map('from_json') | list }}"
+      ansible.builtin.assert:
+        that:
+          - pushes | selectattr('path', 'equalto', '/api/v1/write') | list | length > 0
+          - pushes | selectattr('path', 'equalto', '/insert/loki/api/v1/push') | list | length > 0
+          - pushes | map(attribute='auth') | unique | list == ['Bearer ' ~ monitoring_agent_token]
+        fail_msg: "{{ pushes | map(attribute='path') | unique | list }}"
+
+    - name: Alloy is not in the docker group on a host where it does not collect from Docker
+      ansible.builtin.command: id -nG alloy
+      register: verify_alloy_groups
+      changed_when: false
+      failed_when: "'docker' in verify_alloy_groups.stdout.split()"
+
+    - name: The host state report was written
+      ansible.builtin.stat:
+        path: /var/lib/monitoring/textfile/host-state.prom
+      register: verify_host_state
+      failed_when: not verify_host_state.stat.exists
+
+    - name: No heartbeat container runs where Docker is not collected
+      ansible.builtin.command: docker ps --all --quiet --filter label=com.docker.compose.project=monitoring-agent
+      register: verify_heartbeat_container
+      changed_when: false
+      failed_when: verify_heartbeat_container.stdout | length > 0

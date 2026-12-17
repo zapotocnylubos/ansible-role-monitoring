@@ -49,3 +49,13 @@ _monitoring_config_hash:
     {{ (lookup('ansible.builtin.template', 'grafana/datasources.yml.j2')
         ~ monitoring_grafana_admin_password ~ monitoring_center_tls_cert ~ monitoring_center_tls_key) | hash('sha256') }}
   tls: "{{ (monitoring_center_tls_cert ~ monitoring_center_tls_key) | hash('sha256') }}"
+
+# The agent collects from Docker when told to, or when its socket exists (set by the agent's tasks).
+_monitoring_agent_docker: >-
+  {{ (monitoring_agent_docker | bool) if (monitoring_agent_docker | string | length > 0)
+     else (monitoring_docker_socket.stat.exists | default(false)) }}
+
+# Labels on every series and log stream of this host. The center forces `host` anyway.
+_monitoring_alloy_labels: "{{ monitoring_labels | combine({'host': monitoring_host_label}) }}"
+
+_monitoring_alloy_repository_key_fingerprint: B53AE77BADB630A683046005963FA27710458545

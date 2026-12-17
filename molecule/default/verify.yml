@@ -94,6 +94,48 @@
         or (verify_log.stdout | length > 0
             and (verify_log.stdout_lines | map('from_json') | map(attribute='host') | unique | list) != [label])
 
+    - name: Write a textfile metric and a journal line for the agent to pick up
+      ansible.builtin.shell: |
+        set -eu
+        printf 'molecule_textfile_probe 1\n' > /var/lib/monitoring/textfile/.molecule.tmp
+        mv /var/lib/monitoring/textfile/.molecule.tmp /var/lib/monitoring/textfile/molecule.prom
+        logger --tag molecule molecule-journal-probe
+      changed_when: true
+
+    - name: The agent's metrics arrive with this host's label
+      ansible.builtin.command: >-
+        {{ in_center }} 'http://127.0.0.1:8428/api/v1/query?query={{
+        ('count by (job) ({__name__="' ~ item.metric ~ '", host="' ~ label ~ '", environment="molecule"})') | urlencode }}'
+      register: verify_agent_metric
+      until: (verify_agent_metric.stdout | from_json).data.result | length > 0
+      retries: 30
+      delay: 2
+      changed_when: false
+      loop:
+        - {what: host metrics, metric: node_uname_info}
+        - {what: container metrics, metric: container_last_seen}
+        - {what: the agent's own metrics, metric: alloy_build_info}
+        - {what: an app's /metrics, metric: vm_app_version}
+        - {what: a textfile metric, metric: molecule_textfile_probe}
+        - {what: the host state report, metric: host_reboot_required}
+      loop_control:
+        label: "{{ item.what }}"
+
+    - name: The agent's logs arrive with this host's label
+      ansible.builtin.command: "{{ in_center }} 'http://victorialogs:9428/select/logsql/query?query={{ item.query | urlencode }}&limit=1'"
+      register: verify_agent_log
+      until: verify_agent_log.stdout | length > 0
+      retries: 30
+      delay: 2
+      changed_when: false
+      loop:
+        - {what: a journal line, query: 'host:="{{ label }}" source:=journal molecule-journal-probe'}
+        - {what: the journal heartbeat, query: 'host:="{{ label }}" unit:=monitoring-heartbeat.service'}
+        - {what: the container heartbeat, query: 'host:="{{ label }}" compose_service:=heartbeat monitoring-heartbeat'}
+        - {what: a center container's log, query: 'host:="{{ label }}" compose_project:=monitoring'}
+      loop_control:
+        label: "{{ item.what }}"
+
     - name: Grafana's data sources are healthy
       ansible.builtin.uri:
         url: "{{ grafana }}/api/datasources/uid/{{ item }}/health"

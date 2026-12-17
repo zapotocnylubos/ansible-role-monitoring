@@ -1,0 +1,9 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Write a heartbeat line to the journal for the monitoring agent
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/logger --tag monitoring-heartbeat --priority user.notice heartbeat
+# Keeps systemd's own start and stop lines for this unit out of the journal, and the heartbeat in.
+LogLevelMax=notice

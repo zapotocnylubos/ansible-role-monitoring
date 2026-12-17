@@ -10,6 +10,11 @@ all:
       monitoring_center_url: http://127.0.0.1:8427
       monitoring_agent_token: molecule-token-not-for-production-0123456789
       monitoring_grafana_admin_password: molecule-password-not-for-production
+      # The agent scrapes VictoriaMetrics' own /metrics, published on loopback, as an app's endpoint.
+      monitoring_center_publish_internal: true
+      monitoring_agent_scrape_targets:
+        - name: molecule-app
+          url: http://127.0.0.1:8428/metrics
       monitoring_labels:
         environment: molecule
       # Alerts fire in seconds, not minutes.

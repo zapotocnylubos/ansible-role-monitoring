@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Write a heartbeat line to the journal every minute
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=1min
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

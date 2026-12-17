@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Report pending reboots, held packages and waiting upgrades to the monitoring agent
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/monitoring/host-state
+LogLevelMax=notice

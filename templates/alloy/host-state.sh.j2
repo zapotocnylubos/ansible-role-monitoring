@@ -1,0 +1,56 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# Writes what is waiting on this host for the agent's textfile collector (H9): a pending reboot, held packages,
+# upgrades of packages left out of unattended upgrades, and services still running old code.
+set -eu
+
+dir={{ _monitoring_textfile_dir }}
+tmp=$(mktemp "$dir/.host-state.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+
+watched() {
+  case "$1" in
+{% for pattern in monitoring_agent_watched_packages %}
+    {{ pattern }}) return 0 ;;
+{% endfor %}
+  esac
+  return 1
+}
+
+{
+  # A reboot is pending when a package asked for one, or when a newer kernel is installed than the one running.
+  reboot=0
+  [ -e /run/reboot-required ] && reboot=1
+  newest=$(ls /boot/vmlinuz-* 2>/dev/null | sed 's|^/boot/vmlinuz-||' | sort -V | tail -n 1)
+  [ -n "$newest" ] && [ "$newest" != "$(uname -r)" ] && reboot=1
+  echo "# HELP host_reboot_required Whether the host waits for a reboot."
+  echo "# TYPE host_reboot_required gauge"
+  echo "host_reboot_required $reboot"
+
+  echo "# HELP host_packages_held Packages held back from upgrades."
+  echo "# TYPE host_packages_held gauge"
+  apt-mark showhold 2>/dev/null | while read -r package; do
+    echo "host_packages_held{package=\"$package\"} 1"
+  done
+
+  echo "# HELP host_upgrades_pending Watched packages with an upgrade waiting."
+  echo "# TYPE host_upgrades_pending gauge"
+  apt list --upgradable 2>/dev/null | sed -n 's|^\([^/]*\)/.*|\1|p' | while read -r package; do
+    if watched "$package"; then
+      echo "host_upgrades_pending{package=\"$package\"} 1"
+    fi
+  done
+
+  # Only where needrestart is installed: the role does not install it, since it changes how apt restarts services.
+  echo "# HELP host_services_outdated Services still running code that was upgraded on disk."
+  echo "# TYPE host_services_outdated gauge"
+  if command -v needrestart >/dev/null 2>&1; then
+    needrestart -b -r l 2>/dev/null | sed -n 's|^NEEDRESTART-SVC: ||p' | while read -r service; do
+      echo "host_services_outdated{service=\"$service\"} 1"
+    done
+  fi
+} > "$tmp"
+
+chmod 0644 "$tmp"
+mv "$tmp" "$dir/host-state.prom"
+trap - EXIT

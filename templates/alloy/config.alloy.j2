@@ -1,0 +1,179 @@
+// {{ ansible_managed }}
+// Collects this host's metrics and logs and pushes them to the monitoring center.
+
+logging {
+  level = "warn"
+}
+
+// The token is a file, read as a secret, so it never appears in this config or Alloy's UI.
+local.file "token" {
+  filename  = "/etc/alloy/token"
+  is_secret = true
+}
+
+{% macro labels() -%}
+{ {% for key, value in _monitoring_alloy_labels.items() %}{{ key | to_json }} = {{ value | string | to_json }}{{ ', ' if not loop.last }}{% endfor %} }
+{%- endmacro %}
+// --- Metrics -------------------------------------------------------------------------------------
+
+prometheus.exporter.unix "host" {
+  textfile {
+    directory = {{ _monitoring_textfile_dir | to_json }}
+  }
+
+  filesystem {
+    fs_types_exclude     = "^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tmpfs|tracefs)$"
+    mount_points_exclude = "^/(dev|proc|run|sys|var/lib/docker/.+|var/lib/containers/.+)($|/)"
+  }
+
+  netdev {
+    device_exclude = "^(lo|veth.*|br-.*|docker.*|cni.*|flannel.*)$"
+  }
+}
+
+prometheus.scrape "host" {
+  targets         = prometheus.exporter.unix.host.targets
+  job_name        = "node"
+  scrape_interval = {{ monitoring_agent_scrape_interval | to_json }}
+  forward_to      = [prometheus.remote_write.center.receiver]
+}
+
+// Alloy's own health: failed sends and a growing WAL are alerts at the center.
+prometheus.exporter.self "alloy" { }
+
+prometheus.scrape "alloy" {
+  targets         = prometheus.exporter.self.alloy.targets
+  job_name        = "alloy"
+  scrape_interval = {{ monitoring_agent_scrape_interval | to_json }}
+  forward_to      = [prometheus.remote_write.center.receiver]
+}
+{% if _monitoring_agent_docker %}
+
+prometheus.exporter.cadvisor "containers" {
+  docker_host      = "unix:///var/run/docker.sock"
+  docker_only      = true
+  storage_duration = "5m"
+}
+
+prometheus.scrape "containers" {
+  targets         = prometheus.exporter.cadvisor.containers.targets
+  job_name        = "cadvisor"
+  scrape_interval = {{ monitoring_agent_scrape_interval | to_json }}
+  forward_to      = [prometheus.relabel.containers.receiver]
+}
+
+// A container's id changes on every recreate; its name and compose labels are enough.
+prometheus.relabel "containers" {
+  rule {
+    action = "labeldrop"
+    regex  = "id"
+  }
+
+  forward_to = [prometheus.remote_write.center.receiver]
+}
+{% endif %}
+{% if monitoring_agent_scrape_targets %}
+
+// Apps' own /metrics, on this host only (O9).
+prometheus.scrape "apps" {
+  targets = [
+{% for target in monitoring_agent_scrape_targets %}
+{%   set url = target.url | urlsplit %}
+    {
+      "__address__"      = {{ url.netloc | to_json }},
+      "__scheme__"       = {{ url.scheme | to_json }},
+      "__metrics_path__" = {{ (url.path or '/metrics') | to_json }},
+      "job"              = {{ target.name | to_json }},
+    },
+{% endfor %}
+  ]
+  scrape_interval = {{ monitoring_agent_scrape_interval | to_json }}
+  forward_to      = [prometheus.remote_write.center.receiver]
+}
+{% endif %}
+
+prometheus.remote_write "center" {
+  endpoint {
+    url          = {{ (monitoring_center_url | regex_replace('/+$', '') ~ '/api/v1/write') | to_json }}
+    bearer_token = local.file.token.content
+{% if monitoring_center_ca_cert %}
+
+    tls_config {
+      ca_file = "/etc/alloy/center-ca.pem"
+    }
+{% endif %}
+  }
+
+  external_labels = {{ labels() }}
+}
+
+// --- Logs ----------------------------------------------------------------------------------------
+
+loki.relabel "journal" {
+  forward_to = []
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "level"
+  }
+}
+
+loki.source.journal "journal" {
+  max_age       = "12h"
+  relabel_rules = loki.relabel.journal.rules
+  labels        = { "source" = "journal" }
+  forward_to    = [loki.write.center.receiver]
+}
+{% if _monitoring_agent_docker %}
+
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label  = "compose_project"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "compose_service"
+  }
+}
+
+loki.source.docker "containers" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.containers.output
+  labels     = { "source" = "docker" }
+  forward_to = [loki.write.center.receiver]
+}
+{% endif %}
+
+loki.write "center" {
+  endpoint {
+    url          = {{ (monitoring_center_url | regex_replace('/+$', '') ~ '/insert/loki/api/v1/push') | to_json }}
+    bearer_token = local.file.token.content
+{% if monitoring_center_ca_cert %}
+
+    tls_config {
+      ca_file = "/etc/alloy/center-ca.pem"
+    }
+{% endif %}
+  }
+
+  external_labels = {{ labels() }}
+}

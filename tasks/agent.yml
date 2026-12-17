@@ -11,5 +11,206 @@
       must have at least 32 characters.
     quiet: true
 
-# Milestone 3: Alloy from Grafana's apt repository, pinned by an apt preference; its rights and systemd drop-in;
-# the token file; the config, checked with `alloy fmt`; the textfile collector, the H9 timer and the heartbeats.
+- name: Find out whether the host runs Docker
+  when: monitoring_agent_docker | string | length == 0
+  ansible.builtin.stat:
+    path: /var/run/docker.sock
+  register: monitoring_docker_socket
+
+# The key ships with the role, so installing trusts nothing fetched at run time. It expires 2027-08-22.
+- name: Add Grafana's apt repository
+  ansible.builtin.deb822_repository:
+    name: grafana
+    types: deb
+    uris: https://apt.grafana.com
+    suites: stable
+    components: main
+    signed_by: "{{ lookup('ansible.builtin.file', 'grafana-apt.asc') }}"
+  register: monitoring_grafana_repository
+
+# A preference, not a hold: a hold would fire the role's own HeldPackage alert and block the next pin.
+- name: Pin Alloy's version
+  ansible.builtin.copy:
+    content: |
+      # {{ ansible_managed }}
+      Package: alloy
+      Pin: version {{ monitoring_alloy_version }}-*
+      Pin-Priority: 1001
+    dest: /etc/apt/preferences.d/alloy
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install Alloy
+  ansible.builtin.apt:
+    name: alloy={{ monitoring_alloy_version }}-*
+    update_cache: true
+    # A new repository is read at once; otherwise a cache up to an hour old is enough.
+    cache_valid_time: "{{ 0 if monitoring_grafana_repository is changed else 3600 }}"
+    allow_downgrade: true
+  notify: Restart alloy
+
+# The docker group is root-equivalent; Alloy joins it only where it collects from Docker.
+- name: Let Alloy read the journal, and Docker where it collects from it
+  ansible.builtin.user:
+    name: alloy
+    groups: "{{ ['systemd-journal', 'adm'] + (['docker'] if _monitoring_agent_docker | bool else []) }}"
+    append: true
+  notify: Restart alloy
+
+- name: Remove Alloy from the docker group where it does not collect from Docker
+  when: not _monitoring_agent_docker | bool
+  ansible.builtin.command: gpasswd --delete alloy docker
+  register: monitoring_alloy_docker_group
+  changed_when: monitoring_alloy_docker_group.rc == 0
+  failed_when: false
+  notify: Restart alloy
+
+- name: Create the textfile directory
+  ansible.builtin.file:
+    path: "{{ _monitoring_textfile_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the token Alloy pushes with
+  ansible.builtin.copy:
+    content: "{{ monitoring_agent_token }}"
+    dest: /etc/alloy/token
+    owner: root
+    group: alloy
+    mode: "0640"
+  no_log: true
+  diff: false
+
+- name: Write the CA Alloy trusts for the center
+  ansible.builtin.copy:
+    content: "{{ monitoring_center_ca_cert }}"
+    dest: /etc/alloy/center-ca.pem
+    owner: root
+    group: root
+    mode: "0644"
+  when: monitoring_center_ca_cert | length > 0
+  notify: Reload alloy
+
+- name: Remove the CA when none is set
+  ansible.builtin.file:
+    path: /etc/alloy/center-ca.pem
+    state: absent
+  when: monitoring_center_ca_cert | length == 0
+
+- name: Write Alloy's configuration
+  ansible.builtin.template:
+    src: alloy/config.alloy.j2
+    dest: /etc/alloy/config.alloy
+    owner: root
+    group: alloy
+    mode: "0640"
+    validate: /usr/bin/alloy fmt %s
+  notify: Reload alloy
+
+- name: Create Alloy's systemd drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/alloy.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Harden Alloy's service and cap its memory
+  ansible.builtin.template:
+    src: alloy/systemd-dropin.conf.j2
+    dest: /etc/systemd/system/alloy.service.d/monitoring.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart alloy
+
+- name: Run Alloy, now and at boot
+  ansible.builtin.systemd_service:
+    name: alloy
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Create the directory for the agent's scripts
+  ansible.builtin.file:
+    path: /usr/local/libexec/monitoring
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the script that reports the host's waiting updates
+  ansible.builtin.template:
+    src: alloy/host-state.sh.j2
+    dest: /usr/local/libexec/monitoring/host-state
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the agent's timers
+  ansible.builtin.template:
+    src: alloy/{{ item }}.j2
+    dest: /etc/systemd/system/{{ item }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - monitoring-host-state.service
+    - monitoring-host-state.timer
+    - monitoring-heartbeat.service
+    - monitoring-heartbeat.timer
+  register: monitoring_agent_units
+
+- name: Run the host state report every 15 minutes
+  ansible.builtin.systemd_service:
+    name: monitoring-host-state.timer
+    state: started
+    enabled: true
+    daemon_reload: "{{ monitoring_agent_units is changed }}"
+
+- name: Write a heartbeat to the journal every minute
+  ansible.builtin.systemd_service:
+    name: monitoring-heartbeat.timer
+    state: "{{ 'started' if monitoring_agent_heartbeat | bool else 'stopped' }}"
+    enabled: "{{ monitoring_agent_heartbeat | bool }}"
+
+- name: Report the host's state once now, so it does not wait for the timer
+  when:
+    - not ansible_check_mode
+    - monitoring_agent_units is changed
+  ansible.builtin.systemd_service:
+    name: monitoring-host-state.service
+    state: started
+
+- name: Run the Docker heartbeat
+  when:
+    - _monitoring_agent_docker | bool
+    - monitoring_agent_heartbeat | bool
+  block:
+    - name: Create the heartbeat's directory
+      ansible.builtin.file:
+        path: /var/lib/monitoring/heartbeat
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Write the heartbeat's compose file
+      ansible.builtin.template:
+        src: alloy/heartbeat-compose.yml.j2
+        dest: /var/lib/monitoring/heartbeat/compose.yml
+        owner: root
+        group: root
+        mode: "0644"
+      register: monitoring_heartbeat_compose_file
+
+    - name: Run the heartbeat container
+      when: not (ansible_check_mode and monitoring_heartbeat_compose_file is changed)
+      community.docker.docker_compose_v2:
+        project_src: /var/lib/monitoring/heartbeat
+        state: present
+        pull: missing
+        remove_orphans: true

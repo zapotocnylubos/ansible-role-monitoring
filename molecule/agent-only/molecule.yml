@@ -12,6 +12,7 @@ ansible:
         - --diff
         - --inventory=${MOLECULE_SCENARIO_DIRECTORY}/inventory.yml
   playbooks:
+    prepare: prepare.yml
     converge: converge.yml
     verify: verify.yml
     cleanup: cleanup.yml
@@ -20,6 +21,7 @@ scenario:
   name: agent-only
   test_sequence:
     - syntax
+    - prepare
     - converge
     - idempotence
     - verify
