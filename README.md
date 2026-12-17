@@ -35,7 +35,7 @@ variables.
   The services' memory limits add up to about 3.3 GB; a small fleet uses well under half of that, and each limit is a
   variable. The first start downloads Grafana's VictoriaLogs plugin from grafana.com.
 - On an agent that runs Docker: the Compose plugin too, for the heartbeat container.
-- A way for agents to reach the center's ingest port: a VPN such as Tailscale (recommended), TLS, or your own proxy.
+- A network path from the agents to the center's ingest port (see [Reaching the center](#reaching-the-center)).
 
 ## Install
 
@@ -59,13 +59,16 @@ agent's label through `hostvars`, so applying with `--limit monitor` still knows
 ```yaml
 # group_vars/all.yml: every machine reports
 monitoring_agent: true
-monitoring_center_url: https://monitor.tailnet-name.ts.net:8427
+monitoring_center_url: http://192.168.1.10:8427
 monitoring_token_secret: "{{ vault_monitoring_token_secret }}"
 ```
 
 ```yaml
 # host_vars/monitor.yml: one machine is the center
 monitoring_center: true
+# On a trusted LAN; see Reaching the center for TLS or a VPN.
+monitoring_center_bind_address: 0.0.0.0
+monitoring_center_allow_plain_http: true
 monitoring_grafana_admin_password: "{{ vault_grafana_admin_password }}"
 monitoring_alert_email_to: ops@example.com
 monitoring_smtp_host: smtp.example.com
@@ -95,21 +98,21 @@ token. A new host is accepted once the center has been applied with it in the in
 when you add a host. To replace one host's token, as when the host is compromised, give it its own
 `monitoring_agent_token` (32 characters or more) and apply it and the center; changing the secret replaces them all.
 
-The center publishes Grafana and the ingest port on `127.0.0.1` only, so the agents on other machines need a way in.
-With Tailscale, serve the two ports on the tailnet from the center, once:
+### Reaching the center
 
-```sh
-tailscale serve --bg --https 8427 http://127.0.0.1:8427   # agents push here
-tailscale serve --bg --https 443 http://127.0.0.1:3000    # Grafana, at https://monitor.<tailnet>.ts.net
-```
+By default the center publishes Grafana and the ingest port on `127.0.0.1` only. Pick how agents get in:
 
-and tell the center where people open Grafana, so alerts link to it:
+- **A trusted LAN**: `monitoring_center_bind_address: 0.0.0.0` and `monitoring_center_allow_plain_http: true`,
+  as in the example above. Tokens travel unencrypted, so only where you trust the network.
+- **TLS from the role**: set `monitoring_center_tls_cert` and `monitoring_center_tls_key`; see the TLS recipe.
+- **Whatever you already run in front**: keep the center on loopback and forward to `127.0.0.1:8427` and
+  `127.0.0.1:3000` with your reverse proxy or VPN (Caddy, Traefik, WireGuard, `tailscale serve`, ...).
+
+When people open Grafana at another address than the bind address, set it so alerts link to it:
 
 ```yaml
-monitoring_center_external_url: https://monitor.tailnet-name.ts.net
+monitoring_center_external_url: https://monitor.example.com
 ```
-
-Without Tailscale, see the TLS recipe below.
 
 ## Options
 
