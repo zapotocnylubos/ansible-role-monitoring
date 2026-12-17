@@ -1,0 +1,9 @@
+---
+- name: Cleanup
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Nothing to clean up until the agent runs
+      ansible.builtin.debug:
+        msg: Milestone 3 removes Alloy and its files here.

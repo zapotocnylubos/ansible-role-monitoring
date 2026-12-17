@@ -1,0 +1,115 @@
+---
+# Which parts run on this host. Set them in inventory (group_vars, host_vars), not as role parameters:
+# the center reads every agent's settings through hostvars, which sees inventory variables only.
+monitoring_agent: false
+monitoring_center: false
+
+# --- Shared ---------------------------------------------------------------------------------------
+
+# The name a host's metrics and logs carry as their `host` label. Unique across the fleet.
+monitoring_host_label: "{{ inventory_hostname }}"
+# Extra labels on every series and log stream of this host, e.g. {environment: production, project: shop}.
+monitoring_labels: {}
+
+# --- Agent ----------------------------------------------------------------------------------------
+
+# Required with the agent: where the center's ingest port is reached, and this host's token (in Vault).
+monitoring_center_url: ""
+monitoring_agent_token: ""
+# A PEM CA certificate the agent trusts for the center's TLS, for a private CA. Empty uses the system's.
+monitoring_center_ca_cert: ""
+
+# Grafana Alloy, pinned exactly with an apt preference.
+monitoring_alloy_version: 1.23.0
+
+# Local Prometheus endpoints to scrape, as [{name, url}], e.g. {name: shop, url: http://127.0.0.1:9100/metrics}.
+monitoring_agent_scrape_targets: []
+monitoring_agent_scrape_interval: 30s
+# Collect container metrics and logs. Detected from the Docker socket when left empty.
+monitoring_agent_docker: ""
+# Write a heartbeat line to every log input each minute, so a quiet host is told apart from a broken one.
+monitoring_agent_heartbeat: true
+monitoring_agent_heartbeat_image: busybox:1.38.0
+# Packages left out of unattended upgrades whose waiting upgrades are reported (H9). Shell patterns.
+monitoring_agent_watched_packages:
+  - docker-ce
+  - containerd.io
+  - linux-image-*
+monitoring_agent_memory_max: 512M
+
+# --- Center ---------------------------------------------------------------------------------------
+
+# Where the stack lives on the host, and its Compose project name.
+monitoring_center_dir: /srv/monitoring
+monitoring_center_project_name: monitoring
+
+# The agents are every host of this group with monitoring_agent true.
+monitoring_center_agents_group: all
+
+# Published ports. Docker publishes past a host firewall, so the default is loopback;
+# reach the center with Tailscale serve, TLS or your own proxy. See the README.
+monitoring_center_bind_address: 127.0.0.1
+monitoring_center_ingest_port: 8427
+monitoring_center_grafana_port: 3000
+# A non-loopback bind address without TLS is refused unless this is true (a homelab LAN).
+monitoring_center_allow_plain_http: false
+# PEM certificate and key for vmauth and Grafana. Empty serves plain HTTP.
+monitoring_center_tls_cert: ""
+monitoring_center_tls_key: ""
+# Publish the internal services' UIs on 127.0.0.1, for debugging.
+monitoring_center_publish_internal: false
+
+# Retention and disk.
+monitoring_metrics_retention: 13M
+monitoring_logs_retention: 90d
+monitoring_logs_max_disk: 20GiB
+monitoring_metrics_min_free_disk: 1GiB
+
+# Required with the center.
+monitoring_grafana_admin_password: ""
+
+# Notifications. Email is on when monitoring_alert_email_to is set.
+monitoring_alert_email_to: ""
+monitoring_smtp_host: ""
+monitoring_smtp_port: 587
+monitoring_smtp_from: ""
+monitoring_smtp_username: ""
+monitoring_smtp_password: ""
+# Alertmanager webhook receivers, as [{name, url}].
+monitoring_alert_webhooks: []
+# A URL that alerts when its pings stop (healthchecks.io and the like). The Watchdog pings it every minute.
+monitoring_center_deadman_url: ""
+
+# Gatus endpoints, as Gatus writes them (name, url, conditions, ...). The center's own ports are always checked.
+monitoring_uptime_checks: []
+monitoring_uptime_interval: 1m
+# Apex domains whose registration expiry is watched (O10).
+monitoring_domains: []
+
+# Rules.
+monitoring_backup_max_age: 26h
+monitoring_center_evaluation_interval: 1m
+# Per default alert: {AlertName: {enabled: false}} or {AlertName: {for: 10m, threshold: 85}}.
+monitoring_center_alert_overrides: {}
+# Extra vmalert rule files and Grafana dashboard JSON files, paths on the controller.
+monitoring_center_rules: []
+monitoring_center_dashboards: []
+# Alertmanager's grouping.
+monitoring_alertmanager_group_wait: 30s
+monitoring_alertmanager_group_interval: 5m
+monitoring_alertmanager_repeat_interval: 4h
+
+# Images, pinned exactly.
+monitoring_victoriametrics_image: victoriametrics/victoria-metrics:v1.158.0
+monitoring_victorialogs_image: victoriametrics/victoria-logs:v1.56.0
+monitoring_vmauth_image: victoriametrics/vmauth:v1.158.0
+monitoring_vmalert_image: victoriametrics/vmalert:v1.158.0
+monitoring_alertmanager_image: prom/alertmanager:v0.35.1
+monitoring_gatus_image: ghcr.io/twin/gatus:v5.38.0
+monitoring_grafana_image: grafana/grafana:13.3.3
+monitoring_victorialogs_datasource_version: v0.36.1
+
+# Logs Docker keeps on the host per container, and how long to wait for the stack to be healthy.
+monitoring_log_max_size: 10m
+monitoring_log_max_file: 3
+monitoring_wait_timeout: 300

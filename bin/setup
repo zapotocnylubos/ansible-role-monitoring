@@ -1,0 +1,11 @@
+#!/bin/sh
+# Prepares a checkout to lint and test the role: the locked tools in .venv and the pinned collections.
+set -eu
+cd "$(dirname "$0")/.."
+command -v uv >/dev/null || {
+  echo "bin/setup: uv is not installed (https://docs.astral.sh/uv/)" >&2
+  exit 1
+}
+uv venv --quiet --allow-existing .venv
+uv pip sync --quiet --python .venv/bin/python requirements-dev.txt
+.venv/bin/ansible-galaxy collection install --upgrade -r requirements.yml

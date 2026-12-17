@@ -1,0 +1,22 @@
+---
+# The fleet, read from inventory through hostvars so that --limit cannot drop a host.
+# Role defaults are not visible through hostvars, hence every `default`.
+_monitoring_agents: >-
+  {%- set agents = [] -%}
+  {%- for h in groups[monitoring_center_agents_group] | default([]) -%}
+  {%-   if hostvars[h].monitoring_agent | default(false) | bool -%}
+  {%-     set _ = agents.append({
+            'inventory_name': h,
+            'label': hostvars[h].monitoring_host_label | default(h),
+            'token': hostvars[h].monitoring_agent_token | default(''),
+            'docker': hostvars[h].monitoring_agent_docker | default(''),
+          }) -%}
+  {%-   endif -%}
+  {%- endfor -%}
+  {{ agents }}
+
+_monitoring_bind_is_loopback: "{{ monitoring_center_bind_address in ['127.0.0.1', '::1', 'localhost'] }}"
+_monitoring_center_tls: "{{ (monitoring_center_tls_cert | length > 0) and (monitoring_center_tls_key | length > 0) }}"
+_monitoring_email: "{{ monitoring_alert_email_to | length > 0 }}"
+
+_monitoring_textfile_dir: /var/lib/monitoring/textfile

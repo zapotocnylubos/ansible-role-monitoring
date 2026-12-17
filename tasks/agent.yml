@@ -1,0 +1,15 @@
+---
+# The agent's required values are optional in argument_specs, since they apply only with monitoring_agent.
+- name: Check the agent's values
+  ansible.builtin.assert:
+    that:
+      - monitoring_center_url is match('^https?://')
+      - monitoring_agent_token | length >= 32
+      - monitoring_host_label | length > 0
+    fail_msg: >-
+      With monitoring_agent, monitoring_center_url must be an http(s) URL and monitoring_agent_token
+      must have at least 32 characters.
+    quiet: true
+
+# Milestone 3: Alloy from Grafana's apt repository, pinned by an apt preference; its rights and systemd drop-in;
+# the token file; the config, checked with `alloy fmt`; the textfile collector, the H9 timer and the heartbeats.

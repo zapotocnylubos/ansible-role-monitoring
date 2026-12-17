@@ -1,0 +1,10 @@
+---
+# Each milestone adds the outcomes it proves; docs/plan.md lists them under Testing.
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Nothing to verify until the center runs
+      ansible.builtin.debug:
+        msg: Milestone 2 adds the first checks.

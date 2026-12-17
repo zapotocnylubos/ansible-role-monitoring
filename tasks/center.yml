@@ -1,0 +1,34 @@
+---
+# The center's required values are optional in argument_specs, since they apply only with monitoring_center.
+- name: Check the center's values
+  ansible.builtin.assert:
+    that:
+      - monitoring_grafana_admin_password | length >= 12
+      - _monitoring_bind_is_loopback | bool or _monitoring_center_tls | bool or monitoring_center_allow_plain_http | bool
+      - not (_monitoring_email | bool) or (monitoring_smtp_host | length > 0 and monitoring_smtp_from | length > 0)
+    fail_msg: >-
+      With monitoring_center, monitoring_grafana_admin_password must have at least 12 characters; a non-loopback
+      monitoring_center_bind_address needs monitoring_center_tls_cert and _key, or monitoring_center_allow_plain_http;
+      and monitoring_alert_email_to needs monitoring_smtp_host and monitoring_smtp_from.
+    quiet: true
+
+- name: Check every agent of the fleet
+  ansible.builtin.assert:
+    that:
+      - _monitoring_agents | map(attribute='label') | unique | length == _monitoring_agents | length
+      - _monitoring_agents | rejectattr('token', 'match', '^.{32,}$') | list | length == 0
+    fail_msg: >-
+      Every host with monitoring_agent needs a unique monitoring_host_label and a monitoring_agent_token of at least
+      32 characters, set in inventory. Hosts without a valid token:
+      {{ _monitoring_agents | rejectattr('token', 'match', '^.{32,}$') | map(attribute='inventory_name') | join(', ') }}
+    quiet: true
+
+- name: Warn that nothing watches the monitoring
+  when: monitoring_center_deadman_url | length == 0
+  ansible.builtin.debug:
+    msg: >-
+      monitoring_center_deadman_url is empty: if the center stops, nothing will tell you.
+      Set it to a dead-man check such as healthchecks.io.
+
+# Milestone 2: directories owned by each service's uid, secrets, VictoriaMetrics, VictoriaLogs, vmauth, Grafana.
+# Milestone 4: vmalert, Alertmanager, the rules. Milestone 5: Gatus. Milestone 6: dashboards.

@@ -1,0 +1,26 @@
+---
+# Runs the role against the machine Molecule runs on, which must be disposable
+# and have Docker with the Compose plugin: a CI runner, or a throwaway VM.
+ansible:
+  cfg:
+    defaults:
+      interpreter_python: /usr/bin/python3
+  executor:
+    backend: ansible-playbook
+    args:
+      ansible_playbook:
+        - --diff
+        - --inventory=${MOLECULE_SCENARIO_DIRECTORY}/inventory.yml
+  playbooks:
+    converge: converge.yml
+    verify: verify.yml
+    cleanup: cleanup.yml
+
+scenario:
+  name: agent-only
+  test_sequence:
+    - syntax
+    - converge
+    - idempotence
+    - verify
+    - cleanup

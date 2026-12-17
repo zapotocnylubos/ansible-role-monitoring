@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Install the tools
+        run: bin/setup && echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: Run yamllint
+        run: yamllint .
+      - name: Run ansible-lint
+        run: ansible-lint
+
+  molecule:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario:
+          - default
+          - agent-only
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Install the tools
+        run: bin/setup && echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: Run Molecule
+        run: molecule test --scenario-name ${{ matrix.scenario }}
+      - name: Show the stack's logs
+        if: failure()
+        run: sudo docker compose --project-directory /srv/monitoring logs --no-color
+      - name: Show the agent's log
+        if: failure()
+        run: sudo journalctl -u alloy --no-pager -n 300

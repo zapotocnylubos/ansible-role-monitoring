@@ -1,0 +1,11 @@
+---
+# Milestone 3 starts a stub ingest endpoint in prepare and asserts here that it received metric and log pushes
+# carrying the bearer token.
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Nothing to verify until the agent runs
+      ansible.builtin.debug:
+        msg: Milestone 3 adds the first checks.

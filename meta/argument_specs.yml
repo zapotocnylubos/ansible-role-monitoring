@@ -1,0 +1,201 @@
+---
+argument_specs:
+  main:
+    short_description: Metrics, logs, alerts and uptime checks for a fleet.
+    description:
+      - Runs Grafana Alloy on every host with monitoring_agent, and one center on Docker Compose on the host with monitoring_center.
+      - Options marked required with a part are checked when that part runs, since argument specs cannot express it.
+      - The center needs Docker Engine with the Compose plugin.
+    options:
+      monitoring_agent:
+        type: bool
+        description: Run the agent on this host. Set it in inventory.
+      monitoring_center:
+        type: bool
+        description: Run the center on this host. Set it in inventory.
+      monitoring_host_label:
+        type: str
+        description: The `host` label of this host's metrics and logs. Unique across the fleet.
+      monitoring_labels:
+        type: dict
+        description: Extra labels on every series and log stream of this host.
+      monitoring_center_url:
+        type: str
+        description: Required with the agent. The URL of the center's ingest port.
+      monitoring_agent_token:
+        type: str
+        no_log: true
+        description: Required with the agent, at least 32 characters. This host's ingest token. Keep it in Ansible Vault.
+      monitoring_center_ca_cert:
+        type: str
+        description: A PEM CA certificate the agent trusts for the center's TLS. Empty uses the system's.
+      monitoring_alloy_version:
+        type: str
+        description: The Grafana Alloy package version, pinned exactly.
+      monitoring_agent_scrape_targets:
+        type: list
+        elements: dict
+        description: Local Prometheus endpoints to scrape, as dictionaries with name and url.
+      monitoring_agent_scrape_interval:
+        type: str
+        description: How often the agent scrapes, as a duration.
+      monitoring_agent_docker:
+        type: raw
+        description: Collect container metrics and logs. Empty detects Docker from its socket.
+      monitoring_agent_heartbeat:
+        type: bool
+        description: Write a heartbeat line to every log input each minute.
+      monitoring_agent_heartbeat_image:
+        type: str
+        description: The image of the Docker heartbeat container, with an exact tag.
+      monitoring_agent_watched_packages:
+        type: list
+        elements: str
+        description: Packages whose waiting upgrades are reported, as shell patterns.
+      monitoring_agent_memory_max:
+        type: str
+        description: The agent's systemd MemoryMax.
+      monitoring_center_dir:
+        type: path
+        description: Where the center's stack lives on the host.
+      monitoring_center_project_name:
+        type: str
+        description: The center's Compose project name.
+      monitoring_center_agents_group:
+        type: str
+        description: The inventory group whose hosts with monitoring_agent are the fleet.
+      monitoring_center_bind_address:
+        type: str
+        description: The address the center's ports are published on.
+      monitoring_center_ingest_port:
+        type: int
+        description: The ingest port agents push to.
+      monitoring_center_grafana_port:
+        type: int
+        description: Grafana's port.
+      monitoring_center_allow_plain_http:
+        type: bool
+        description: Allow a non-loopback bind address without TLS.
+      monitoring_center_tls_cert:
+        type: str
+        description: A PEM certificate for vmauth and Grafana. Empty serves plain HTTP.
+      monitoring_center_tls_key:
+        type: str
+        no_log: true
+        description: The certificate's PEM private key.
+      monitoring_center_publish_internal:
+        type: bool
+        description: Publish the internal services' UIs on 127.0.0.1.
+      monitoring_metrics_retention:
+        type: str
+        description: How long metrics are kept, in VictoriaMetrics' retention format.
+      monitoring_logs_retention:
+        type: str
+        description: How long logs are kept.
+      monitoring_logs_max_disk:
+        type: str
+        description: The most disk the logs may use.
+      monitoring_metrics_min_free_disk:
+        type: str
+        description: VictoriaMetrics stops taking samples below this much free disk.
+      monitoring_grafana_admin_password:
+        type: str
+        no_log: true
+        description: Required with the center, at least 12 characters. Grafana's admin password. Keep it in Ansible Vault.
+      monitoring_alert_email_to:
+        type: str
+        description: Where alert emails go. Empty turns email off.
+      monitoring_smtp_host:
+        type: str
+        description: Required with email. The SMTP server.
+      monitoring_smtp_port:
+        type: int
+        description: The SMTP port.
+      monitoring_smtp_from:
+        type: str
+        description: Required with email. The sender address.
+      monitoring_smtp_username:
+        type: str
+        description: The SMTP user.
+      monitoring_smtp_password:
+        type: str
+        no_log: true
+        description: The SMTP password. Keep it in Ansible Vault.
+      monitoring_alert_webhooks:
+        type: list
+        elements: dict
+        description: Alertmanager webhook receivers, as dictionaries with name and url.
+      monitoring_center_deadman_url:
+        type: str
+        no_log: true
+        description: A URL that alerts when its pings stop. The Watchdog pings it every minute.
+      monitoring_uptime_checks:
+        type: list
+        elements: dict
+        description: Gatus endpoints, as Gatus writes them.
+      monitoring_uptime_interval:
+        type: str
+        description: How often each uptime check runs.
+      monitoring_domains:
+        type: list
+        elements: str
+        description: Apex domains whose registration expiry is watched.
+      monitoring_backup_max_age:
+        type: str
+        description: How old the last backup may be before BackupMissed fires.
+      monitoring_center_evaluation_interval:
+        type: str
+        description: How often vmalert evaluates the rules.
+      monitoring_center_alert_overrides:
+        type: dict
+        description: Per default alert, enabled, for and threshold.
+      monitoring_center_rules:
+        type: list
+        elements: path
+        description: Extra vmalert rule files, paths on the controller.
+      monitoring_center_dashboards:
+        type: list
+        elements: path
+        description: Extra Grafana dashboard JSON files, paths on the controller.
+      monitoring_alertmanager_group_wait:
+        type: str
+        description: Alertmanager's group_wait.
+      monitoring_alertmanager_group_interval:
+        type: str
+        description: Alertmanager's group_interval.
+      monitoring_alertmanager_repeat_interval:
+        type: str
+        description: Alertmanager's repeat_interval.
+      monitoring_victoriametrics_image:
+        type: str
+        description: The VictoriaMetrics image, with an exact tag.
+      monitoring_victorialogs_image:
+        type: str
+        description: The VictoriaLogs image, with an exact tag.
+      monitoring_vmauth_image:
+        type: str
+        description: The vmauth image, with an exact tag.
+      monitoring_vmalert_image:
+        type: str
+        description: The vmalert image, with an exact tag.
+      monitoring_alertmanager_image:
+        type: str
+        description: The Alertmanager image, with an exact tag.
+      monitoring_gatus_image:
+        type: str
+        description: The Gatus image, with an exact tag.
+      monitoring_grafana_image:
+        type: str
+        description: The Grafana image, with an exact tag.
+      monitoring_victorialogs_datasource_version:
+        type: str
+        description: The VictoriaLogs Grafana data source plugin's version.
+      monitoring_log_max_size:
+        type: str
+        description: The size of each container log file Docker keeps.
+      monitoring_log_max_file:
+        type: int
+        description: How many container log files Docker keeps.
+      monitoring_wait_timeout:
+        type: int
+        description: Seconds to wait for every service to report healthy.
