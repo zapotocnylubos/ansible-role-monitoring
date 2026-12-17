@@ -318,7 +318,7 @@ Every version is pinned in [`defaults/main.yml`](defaults/main.yml). [Renovate](
 releases, and CI tests it before you merge. Install the Renovate GitHub app on the repository to turn it on. The
 apt key is the one thing it does not update.
 
-## Developing
+## Development
 
 ```sh
 bin/setup                      # the locked tools in .venv and the pinned collections
