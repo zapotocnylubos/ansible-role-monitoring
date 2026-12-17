@@ -333,6 +333,14 @@ Tried against the pinned images before relying on them:
 - vmalert's own remote writes count as `promremotewrite` ingest, so IngestStopped counts vmauth's requests instead.
 - Grafana's apt repository lags GitHub's releases: Alloy 1.23.0 was released but only 1.22.1 was installable.
 - Ubuntu 24.04's Python 3.12 is too old for ansible-core 2.22 on the controller; `bin/setup` gets 3.13 from uv.
+- vmauth's `-tls` covers its internal port too, so with TLS its health check, the center's scrape of it and Gatus'
+  check use https.
+- Alloy's packaged unit reloads with `env kill`, which minimal Debian lacks (no procps); the role reloads through
+  Alloy's `/-/reload`, which also refuses a config Alloy cannot load.
+- `extra_fields` keeps `host` out of the log stream: the field is set, but streams of different hosts with the same
+  other labels share one stream. Queries by host work; compression is somewhat worse.
+- Logs are retried for minutes, not hours: Alloy's journal and Docker positions advance on read, so a longer outage
+  of the center loses the logs written during it.
 - Grafana 13 runs read-only as 472 with the VictoriaLogs plugin installed at start (`GF_PLUGINS_PREINSTALL_SYNC`),
   which needs grafana.com reachable on the first start.
 
