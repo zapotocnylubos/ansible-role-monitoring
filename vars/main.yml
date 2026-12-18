@@ -101,7 +101,7 @@ _monitoring_config_hash:
         ~ (query('ansible.builtin.file', *monitoring_center_rules) | join)) | hash('sha256') }}
   vmalert_logs: "{{ lookup('ansible.builtin.template', 'vmalert/heartbeats.yml.j2') | hash('sha256') }}"
   alertmanager: "{{ lookup('ansible.builtin.template', 'alertmanager/alertmanager.yml.j2') | hash('sha256') }}"
-  gatus: "{{ lookup('ansible.builtin.template', 'gatus/config.yaml.j2') | hash('sha256') }}"
+  gatus: "{{ lookup('ansible.builtin.template', 'gatus/config.yml.j2') | hash('sha256') }}"
 
 # The agent collects from Docker when told to, or when its socket exists (set by the agent's tasks).
 _monitoring_agent_docker: >-

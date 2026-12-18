@@ -247,7 +247,7 @@ services:
     labels:
       config_hash: "{{ _monitoring_config_hash.gatus }}"
     environment:
-      GATUS_CONFIG_PATH: /config/config.yaml
+      GATUS_CONFIG_PATH: /config/config.yml
     volumes:
       - ./config/gatus:/config:ro
       - ./data/gatus:/data

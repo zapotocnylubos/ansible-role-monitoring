@@ -289,17 +289,24 @@
 - name: Write the uptime checks
   when: monitoring_uptime | bool
   ansible.builtin.template:
-    src: gatus/config.yaml.j2
-    dest: "{{ monitoring_center_dir }}/config/gatus/config.yaml"
+    src: gatus/config.yml.j2
+    dest: "{{ monitoring_center_dir }}/config/gatus/config.yml"
     owner: root
     group: root
     mode: "0644"
+
+# Before 1.2.1 the file was config.yaml.
+- name: Remove the uptime checks' old file
+  ansible.builtin.file:
+    path: "{{ monitoring_center_dir }}/config/gatus/config.yaml"
+    state: absent
 
 # The compose_app role deploys the center: its secrets as root-only files, a dump of Grafana's and Alertmanager's data
 # before every change, the wait until every service is healthy, and the port rule. Each service's config_hash label
 # changes with what it mounts, so Compose recreates exactly the services whose files changed (recreate: never).
 # Before 1.2 the secrets were in the center's directory, where running containers still mount them: an upgrade
 # recreates every service once, so none keeps a mount of a file about to be removed.
+
 - name: Look for the secrets' old directory
   ansible.builtin.stat:
     path: "{{ monitoring_center_dir }}/secrets"

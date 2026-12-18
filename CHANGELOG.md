@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1 (2026-12-18)
+
+- Gatus's settings are written to `config.yml`, like every other YAML file; the old `config.yaml` is removed.
+
 ## 1.2.0 (2026-12-18)
 
 - The center is deployed by the compose_app role: its secrets move to `/etc/compose-app/<project>/` (the old `secrets`
