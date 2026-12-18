@@ -246,3 +246,34 @@
       loop:
         - victoriametrics
         - victorialogs
+
+# A change of the running center takes a dump of Grafana's and Alertmanager's data first.
+- name: Verify the dump before a change
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Apply the role again with another metrics retention
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command: >-
+        ansible-playbook --inventory {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/inventory.yml
+        {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/converge.yml
+        --limit {{ inventory_hostname }} --extra-vars monitoring_metrics_retention=12M
+      changed_when: true
+
+    - name: Read the newest dump
+      ansible.builtin.shell: >-
+        set -o pipefail;
+        zstd -dc "$(ls -1t /var/backups/compose-app/monitoring/*.zst | head -1)" | tar -t | cut -d/ -f1 | sort -u
+      args:
+        executable: /bin/bash
+      register: verify_dump
+      changed_when: false
+
+    - name: The dump holds Grafana's and Alertmanager's data
+      ansible.builtin.assert:
+        that:
+          - verify_dump.stdout_lines == ['alertmanager', 'grafana']
+        fail_msg: "{{ verify_dump.stdout_lines }}"
+        quiet: true
