@@ -3,8 +3,8 @@
 [![CI](https://github.com/zapotocnylubos/ansible-role-monitoring/actions/workflows/ci.yml/badge.svg)](https://github.com/zapotocnylubos/ansible-role-monitoring/actions/workflows/ci.yml)
 
 One place to see every machine's metrics and logs, and alerts when something is wrong, from the first apply, without
-writing a rule. For a homelab of three machines or a company's servers: the defaults are the homelab, the company is
-variables.
+writing a rule. From one server to a fleet: the defaults fit a small setup, and a larger one is a few variables
+(TLS, labels per project, more retention).
 
 - **Agent** on every host: [Grafana Alloy](https://grafana.com/docs/alloy/) sends host and container metrics, the
   journal, every container's logs and your apps' own `/metrics` to the center.
@@ -169,7 +169,7 @@ monitoring_center_ca_cert: "{{ lookup('file', 'ca.crt') }}"   # only for a priva
 A non-loopback address without TLS is refused, unless you set `monitoring_center_allow_plain_http: true` for a home
 LAN.
 
-**Projects in a company.** Label each host, and the overview filters and groups by project:
+**Projects on a larger setup.** Label each host, and the overview filters and groups by project:
 
 ```yaml
 # group_vars/shop.yml

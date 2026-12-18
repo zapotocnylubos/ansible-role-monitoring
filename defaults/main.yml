@@ -67,7 +67,7 @@ monitoring_center_agents_group: all
 monitoring_center_bind_address: 127.0.0.1
 monitoring_center_ingest_port: 8427
 monitoring_center_grafana_port: 3000
-# A non-loopback bind address without TLS is refused unless this is true (a homelab LAN).
+# A non-loopback bind address without TLS is refused unless this is true (a small setup on a trusted LAN).
 monitoring_center_allow_plain_http: false
 # PEM certificate and key for vmauth and Grafana. Empty serves plain HTTP.
 monitoring_center_tls_cert: ""
