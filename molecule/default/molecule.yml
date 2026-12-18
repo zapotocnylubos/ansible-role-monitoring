@@ -5,6 +5,7 @@ ansible:
   cfg:
     defaults:
       interpreter_python: /usr/bin/python3
+      roles_path: ${ANSIBLE_ROLES_PATH:-${MOLECULE_PROJECT_DIRECTORY}/.ansible/roles}
   executor:
     backend: ansible-playbook
     args:

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 (unreleased)
+
+- The center is deployed by the compose_app role: its secrets move to `/etc/compose-app/<project>/` (the old `secrets`
+  directory is removed), Grafana's and Alertmanager's data is dumped before every change, and the port rule applies.
+  Each service is still recreated only when its own files change.
+
 ## 1.1.1 (2026-12-18)
 
 - The Compose plugin is watched for waiting upgrades too. Docs: Docker from the docker role.

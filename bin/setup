@@ -10,3 +10,4 @@ command -v uv >/dev/null || {
 uv venv --quiet --allow-existing --python 3.13 .venv
 uv pip sync --quiet --python .venv/bin/python requirements-dev.txt
 .venv/bin/ansible-galaxy collection install --upgrade -r requirements.yml
+.venv/bin/ansible-galaxy role install --force -r requirements.yml -p .ansible/roles

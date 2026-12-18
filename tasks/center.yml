@@ -123,8 +123,6 @@
       mode: "0755"
     - path: config/gatus
       mode: "0755"
-    - path: secrets
-      mode: "0755"
     - path: data
       mode: "0755"
     # Named volumes would be created root-owned; these services are not root.
@@ -145,45 +143,6 @@
       mode: "0750"
   loop_control:
     label: "{{ monitoring_center_dir }}/{{ item.path }}"
-
-# Secrets keep their host ownership when mounted, so each is readable by root and the group of the service that reads
-# it, and by nobody else. The secrets directory is traversable so that the containers can reach them.
-- name: Write the center's secrets
-  ansible.builtin.copy:
-    content: "{{ item.content }}"
-    dest: "{{ monitoring_center_dir }}/secrets/{{ item.name }}"
-    owner: root
-    group: "{{ item.group }}"
-    mode: "0440"
-  loop: >-
-    {{ [
-         {'name': 'vmauth-config.yml', 'group': _monitoring_uid.vmauth, 'content': lookup('ansible.builtin.template', 'vmauth.yml.j2')},
-         {'name': 'grafana-admin-password', 'group': _monitoring_uid.grafana, 'content': monitoring_grafana_admin_password},
-         {'name': 'alertmanager.yml', 'group': _monitoring_uid.alertmanager,
-          'content': lookup('ansible.builtin.template', 'alertmanager/alertmanager.yml.j2')},
-       ]
-       + ([
-         {'name': 'vmauth-tls.crt', 'group': _monitoring_uid.vmauth, 'content': monitoring_center_tls_cert},
-         {'name': 'vmauth-tls.key', 'group': _monitoring_uid.vmauth, 'content': monitoring_center_tls_key},
-         {'name': 'grafana-tls.crt', 'group': _monitoring_uid.grafana, 'content': monitoring_center_tls_cert},
-         {'name': 'grafana-tls.key', 'group': _monitoring_uid.grafana, 'content': monitoring_center_tls_key},
-       ] if _monitoring_center_tls | bool else []) }}
-  loop_control:
-    label: "{{ item.name }}"
-  no_log: true
-  diff: false
-  register: monitoring_center_secrets
-
-- name: Remove the TLS files when TLS is off
-  when: not _monitoring_center_tls | bool
-  ansible.builtin.file:
-    path: "{{ monitoring_center_dir }}/secrets/{{ item }}"
-    state: absent
-  loop:
-    - vmauth-tls.crt
-    - vmauth-tls.key
-    - grafana-tls.crt
-    - grafana-tls.key
 
 - name: Write Grafana's data sources
   ansible.builtin.template:
@@ -336,26 +295,43 @@
     group: root
     mode: "0644"
 
-- name: Write the compose file
-  ansible.builtin.template:
-    src: compose.yml.j2
-    dest: "{{ monitoring_center_dir }}/compose.yml"
-    owner: root
-    group: root
-    mode: "0640"
-    validate: docker compose --project-directory {{ monitoring_center_dir }} -f %s config --quiet
-  register: monitoring_center_compose_file
+# The compose_app role deploys the center: its secrets as root-only files, a dump of Grafana's and Alertmanager's data
+# before every change, the wait until every service is healthy, and the port rule. Each service's config_hash label
+# changes with what it mounts, so Compose recreates exactly the services whose files changed (recreate: never).
+- name: Deploy the center
+  ansible.builtin.include_role:
+    name: zapotocnylubos.compose_app
+    tasks_from: deploy
+  vars:
+    compose_app_stack:
+      name: "{{ monitoring_center_project_name }}"
+      compose: "{{ role_path }}/templates/compose.yml.j2"
+      dir: "{{ monitoring_center_dir }}"
+      secrets: >-
+        {{ {
+             'vmauth-config.yml': lookup('ansible.builtin.template', 'vmauth.yml.j2'),
+             'grafana-admin-password': monitoring_grafana_admin_password,
+             'alertmanager.yml': lookup('ansible.builtin.template', 'alertmanager/alertmanager.yml.j2'),
+           }
+           | combine({
+               'vmauth-tls.crt': monitoring_center_tls_cert,
+               'vmauth-tls.key': monitoring_center_tls_key,
+               'grafana-tls.crt': monitoring_center_tls_cert,
+               'grafana-tls.key': monitoring_center_tls_key,
+             } if _monitoring_center_tls | bool else {}) }}
+      # Grafana's settings and Alertmanager's silences; the metrics and logs are too large to dump on every change.
+      dump: tar -C {{ monitoring_center_dir | quote }}/data -c grafana alertmanager
+      # Published on every address only when monitoring_center_bind_address says so.
+      public: >-
+        {{ ['vmauth', 'grafana'] if monitoring_center_bind_address in ['', '0.0.0.0', '::'] else [] }}
+      wait_timeout: "{{ monitoring_wait_timeout }}"
+      recreate: never
 
-# In check mode on a new host there is no compose file yet to compare against.
-- name: Run the center and wait until every service is healthy
-  when: not (ansible_check_mode and monitoring_center_compose_file is changed)
-  community.docker.docker_compose_v2:
-    project_src: "{{ monitoring_center_dir }}"
-    state: present
-    pull: missing
-    remove_orphans: true
-    wait: true
-    wait_timeout: "{{ monitoring_wait_timeout }}"
+# Before 1.2 the secrets were in the center's directory.
+- name: Remove the secrets' old directory
+  ansible.builtin.file:
+    path: "{{ monitoring_center_dir }}/secrets"
+    state: absent
 
 # VictoriaLogs' and Gatus' images have no shell for a health check of their own.
 - name: Wait until VictoriaLogs and Gatus are healthy
@@ -394,7 +370,7 @@
 # in a root-only marker: a reset that failed is tried again on the next run.
 - name: Read which admin password Grafana last took
   ansible.builtin.slurp:
-    src: "{{ monitoring_center_dir }}/secrets/.grafana-admin-password-set"
+    src: "{{ monitoring_center_dir }}/.grafana-admin-password-set"
   register: monitoring_grafana_password_marker
   failed_when: false
 
@@ -426,7 +402,7 @@
     - name: Record that Grafana took it
       ansible.builtin.copy:
         content: "{{ _monitoring_grafana_password_marker }}"
-        dest: "{{ monitoring_center_dir }}/secrets/.grafana-admin-password-set"
+        dest: "{{ monitoring_center_dir }}/.grafana-admin-password-set"
         owner: root
         group: root
         mode: "0600"

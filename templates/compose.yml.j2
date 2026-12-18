@@ -329,21 +329,22 @@ services:
         limits:
           memory: {{ monitoring_grafana_memory_limit }}
 
-# Mounted with their host ownership: each is readable by root and the group of the service that reads it.
+# Written by the compose_app role to a root-only directory: readable in the containers that mount them, by nobody else on
+# the host.
 secrets:
   vmauth-config:
-    file: ./secrets/vmauth-config.yml
+    file: /etc/compose-app/{{ monitoring_center_project_name }}/vmauth-config.yml
   grafana-admin-password:
-    file: ./secrets/grafana-admin-password
+    file: /etc/compose-app/{{ monitoring_center_project_name }}/grafana-admin-password
   alertmanager-config:
-    file: ./secrets/alertmanager.yml
+    file: /etc/compose-app/{{ monitoring_center_project_name }}/alertmanager.yml
 {% if _monitoring_center_tls %}
   vmauth-tls-cert:
-    file: ./secrets/vmauth-tls.crt
+    file: /etc/compose-app/{{ monitoring_center_project_name }}/vmauth-tls.crt
   vmauth-tls-key:
-    file: ./secrets/vmauth-tls.key
+    file: /etc/compose-app/{{ monitoring_center_project_name }}/vmauth-tls.key
   grafana-tls-cert:
-    file: ./secrets/grafana-tls.crt
+    file: /etc/compose-app/{{ monitoring_center_project_name }}/grafana-tls.crt
   grafana-tls-key:
-    file: ./secrets/grafana-tls.key
+    file: /etc/compose-app/{{ monitoring_center_project_name }}/grafana-tls.key
 {% endif %}

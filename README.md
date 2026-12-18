@@ -45,6 +45,10 @@ roles:
   - name: zapotocnylubos.monitoring
     src: git+https://github.com/zapotocnylubos/ansible-role-monitoring.git
     version: v1.1.1
+  # The center is deployed with it.
+  - name: zapotocnylubos.compose_app
+    src: git+https://github.com/zapotocnylubos/ansible-role-compose-app.git
+    version: v1.1.0
 
 collections:
   - name: community.docker
@@ -312,8 +316,11 @@ A host that is down mutes its other alerts. Thresholds and durations are in [`fi
   8428, 9428, 8880, 9093 and 8080.
 - **Check mode on a new host** fails until the agent's first real run has installed `python3-apt` and
   `python3-debian`.
-- **Back up the center** by stopping it and copying `/srv/monitoring/data`: Grafana's settings and Alertmanager's
-  silences live there.
+- **The center is deployed by [`zapotocnylubos.compose_app`](https://github.com/zapotocnylubos/ansible-role-compose-app)**,
+  like every other stack on the host. Its secrets are in `/etc/compose-app/monitoring/`, readable by root only. Before
+  every change it dumps Grafana's settings and Alertmanager's silences to `/var/backups/compose-app/monitoring/`,
+  keeping the newest three. A full backup is still stopping the center and copying `/srv/monitoring/data`, where they
+  live.
 
 ## Keeping it current
 
