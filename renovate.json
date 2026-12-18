@@ -57,6 +57,19 @@
       ],
       "depNameTemplate": "zapotocnylubos/ansible-role-monitoring",
       "datasourceTemplate": "github-tags"
+    },
+    {
+      "customType": "regex",
+      "description": "The compose_app role the stack is deployed with, in requirements.yml and the README",
+      "managerFilePatterns": [
+        "/^requirements\\.yml$/",
+        "/^README\\.md$/"
+      ],
+      "matchStrings": [
+        "src: git\\+https://github\\.com/zapotocnylubos/ansible-role-compose-app\\.git\\n\\s+version: (?<currentValue>v[0-9.]+)"
+      ],
+      "depNameTemplate": "zapotocnylubos/ansible-role-compose-app",
+      "datasourceTemplate": "github-tags"
     }
   ],
   "packageRules": [

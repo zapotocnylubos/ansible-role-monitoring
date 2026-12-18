@@ -48,7 +48,7 @@ roles:
   # The center is deployed with it.
   - name: zapotocnylubos.compose_app
     src: git+https://github.com/zapotocnylubos/ansible-role-compose-app.git
-    version: v1.1.0
+    version: v1.0.0
 
 collections:
   - name: community.docker

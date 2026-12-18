@@ -1,10 +1,11 @@
 # Changelog
 
-## 1.2.0 (unreleased)
+## 1.2.0 (2026-12-18)
 
 - The center is deployed by the compose_app role: its secrets move to `/etc/compose-app/<project>/` (the old `secrets`
   directory is removed), Grafana's and Alertmanager's data is dumped before every change, and the port rule applies.
-  Each service is still recreated only when its own files change.
+  Each service is still recreated only when its own files change; the upgrade recreates them all once, so none keeps
+  a mount of the old directory, and Grafana's admin password is not reset.
 
 ## 1.1.1 (2026-12-18)
 

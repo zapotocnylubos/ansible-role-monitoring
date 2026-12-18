@@ -298,6 +298,26 @@
 # The compose_app role deploys the center: its secrets as root-only files, a dump of Grafana's and Alertmanager's data
 # before every change, the wait until every service is healthy, and the port rule. Each service's config_hash label
 # changes with what it mounts, so Compose recreates exactly the services whose files changed (recreate: never).
+# Before 1.2 the secrets were in the center's directory, where running containers still mount them: an upgrade
+# recreates every service once, so none keeps a mount of a file about to be removed.
+- name: Look for the secrets' old directory
+  ansible.builtin.stat:
+    path: "{{ monitoring_center_dir }}/secrets"
+  register: monitoring_center_old_secrets
+
+# Grafana's admin password marker moves too; without it the upgrade would reset a password changed in Grafana since.
+- name: Move the record of Grafana's admin password
+  ansible.builtin.copy:
+    src: "{{ monitoring_center_dir }}/secrets/.grafana-admin-password-set"
+    dest: "{{ monitoring_center_dir }}/.grafana-admin-password-set"
+    remote_src: true
+    force: false
+    owner: root
+    group: root
+    mode: "0600"
+  when: monitoring_center_old_secrets.stat.exists
+  failed_when: false
+
 # Resolved here: values handed to another role are evaluated there, where role_path and template lookups would be its.
 - name: Render what the center is deployed with
   ansible.builtin.set_fact:
@@ -321,9 +341,9 @@
       dump: tar -C {{ monitoring_center_dir | quote }}/data -c grafana alertmanager
       # Published on every address only when monitoring_center_bind_address says so.
       public: >-
-        {{ ['vmauth', 'grafana'] if monitoring_center_bind_address in ['', '0.0.0.0', '::'] else [] }}
+        {{ ['vmauth', 'grafana'] if monitoring_center_bind_address is match('^(|[0.]+|[0:\\[\\]]+)$') else [] }}
       wait_timeout: "{{ monitoring_wait_timeout }}"
-      recreate: never
+      recreate: "{{ 'always' if monitoring_center_old_secrets.stat.exists else 'never' }}"
   no_log: true
 
 - name: Deploy the center
@@ -333,7 +353,6 @@
   vars:
     compose_app_stack: "{{ monitoring_center_stack }}"
 
-# Before 1.2 the secrets were in the center's directory.
 - name: Remove the secrets' old directory
   ansible.builtin.file:
     path: "{{ monitoring_center_dir }}/secrets"
