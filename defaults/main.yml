@@ -46,6 +46,7 @@ monitoring_agent_heartbeat_image: busybox:1.38.0
 monitoring_agent_watched_packages:
   - docker-ce
   - containerd.io
+  - docker-compose-plugin
   - docker.io
   - containerd
   - runc

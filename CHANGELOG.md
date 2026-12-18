@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1 (2026-12-18)
+
+- The Compose plugin is watched for waiting upgrades too. Docs: Docker from the docker role.
+
 ## 1.1.0 (2026-12-18)
 
 - InteractiveLogin: an info alert for 15 minutes after someone logs in to a shell over SSH, from the

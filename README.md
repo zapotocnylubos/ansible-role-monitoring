@@ -31,7 +31,7 @@ variables.
 
 - Debian 12 or 13, or Ubuntu 24.04, on every host.
 - On the center: Docker Engine with the Compose plugin (for example with
-  [`geerlingguy.docker`](https://github.com/geerlingguy/ansible-role-docker)), and disk for the retention you choose.
+  [`zapotocnylubos.docker`](https://github.com/zapotocnylubos/ansible-role-docker)), and disk for the retention you choose.
   Each service has a memory limit, a variable; a small fleet uses well under them. With logs, the first start
   downloads Grafana's VictoriaLogs plugin from grafana.com.
 - On an agent that runs Docker: the Compose plugin too, for the heartbeat container.
@@ -44,7 +44,7 @@ variables.
 roles:
   - name: zapotocnylubos.monitoring
     src: git+https://github.com/zapotocnylubos/ansible-role-monitoring.git
-    version: v1.1.0
+    version: v1.1.1
 
 collections:
   - name: community.docker
