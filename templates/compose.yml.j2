@@ -329,6 +329,10 @@ services:
         limits:
           memory: {{ monitoring_grafana_memory_limit }}
 
+networks:
+  default:
+    name: {{ monitoring_center_project_name }}
+
 # Written by the compose_app role to a root-only directory: readable in the containers that mount them, by nobody else on
 # the host.
 secrets:

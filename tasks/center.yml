@@ -353,12 +353,47 @@
       recreate: "{{ 'always' if monitoring_center_old_secrets.stat.exists else 'never' }}"
   no_log: true
 
+# The stack's network is named after it; a network of that name that Compose did not make for this stack is someone
+# else's, which Compose would join with only a warning.
+- name: Look for a network of the stack's name
+  ansible.builtin.command: >-
+    docker network inspect --format '{{ '{{' }}index .Labels "com.docker.compose.project"{{ '}}' }}' {{ monitoring_center_project_name }}
+  register: monitoring_center_network_found
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Refuse a network that is not the stack's
+  ansible.builtin.assert:
+    that:
+      - monitoring_center_network_found.rc != 0 or monitoring_center_network_found.stdout == monitoring_center_project_name
+    fail_msg: >-
+      A Docker network named {{ monitoring_center_project_name }} exists that Compose did not make for this stack. Rename or remove it
+      first.
+    quiet: true
+
 - name: Deploy the center
   ansible.builtin.include_role:
     name: zapotocnylubos.compose_app
     tasks_from: deploy
   vars:
     compose_app_stack: "{{ monitoring_center_stack }}"
+
+# Before 1.3 the network was Compose's default, <project>_default. It is removed once no container, running or
+# stopped, is attached to it, and only if it is the one Compose made for this stack.
+- name: Remove the network of before 1.3
+  ansible.builtin.shell: |
+    set -eu
+    old={{ monitoring_center_project_name }}_default
+    ours=$(docker network ls --quiet --filter "name=^$old\$" \
+      --filter label=com.docker.compose.project={{ monitoring_center_project_name }} --filter label=com.docker.compose.network=default)
+    [ -n "$ours" ] || exit 0
+    [ -z "$(docker ps --all --quiet --filter network="$old")" ] || exit 0
+    docker network rm "$old" >/dev/null
+    echo removed
+  register: monitoring_center_old_network
+  changed_when: monitoring_center_old_network.stdout == 'removed'
+  when: not ansible_check_mode
 
 - name: Remove the secrets' old directory
   ansible.builtin.file:

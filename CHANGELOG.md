@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0 (2026-12-18)
+
+- The center's network is named after its project, `monitoring` by default, for a front that joins it; the old
+  `<project>_default` is removed once nothing uses it. The upgrade recreates every service once.
+
 ## 1.2.1 (2026-12-18)
 
 - Gatus's settings are written to `config.yml`, like every other YAML file; the old `config.yaml` is removed.
