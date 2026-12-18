@@ -128,6 +128,15 @@ OutdatedService:
   severity: info
   summary: "{{ $labels.host }}: {{ $labels.service }} has run old code for a week"
 
+# A shell login over SSH, as the baseline role reports it from sshd's log: Ansible runs, scp and remote commands are
+# not logins. A login is where a change by hand starts, so each is worth knowing about. It fires for $threshold.
+InteractiveLogin:
+  expr: time() - host_interactive_login_last_timestamp_seconds < $threshold
+  threshold: 15m
+  for: 0s
+  severity: info
+  summary: "{{ $labels.host }}: {{ $labels.user }} logged in to a shell"
+
 # Backup metrics name their job with a `backup` label: a textfile label named `job` collides with the scrape's own
 # and arrives as `exported_job`.
 BackupFailed:

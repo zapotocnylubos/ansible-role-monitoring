@@ -15,7 +15,7 @@ variables.
 
 - **Alerts from the first apply**: a host down, a disk filling, CPU or memory high, a failed systemd unit, an OOM
   kill, a container restarting, clock skew, unusual outbound traffic, a failed or missed backup, a reboot or an
-  upgrade waiting for a week, an endpoint down, a certificate or domain expiring.
+  upgrade waiting for a week, an interactive login, an endpoint down, a certificate or domain expiring.
 - **The monitoring is monitored**: a Watchdog pings a dead-man URL every minute, and each host writes a heartbeat to
   its journal and its Docker logs, so a quiet host is told apart from one whose logs stopped arriving.
 - **One token per host**, derived from a single secret, which can only push, and whose `host` label is forced: a
@@ -44,7 +44,7 @@ variables.
 roles:
   - name: zapotocnylubos.monitoring
     src: git+https://github.com/zapotocnylubos/ansible-role-monitoring.git
-    version: v1.0.0
+    version: v1.1.0
 
 collections:
   - name: community.docker
@@ -287,6 +287,7 @@ monitoring_logs_retention: 30d
 | AgentSendFailing                                            | an agent drops some of its data                            |
 | RebootPending, HeldPackage, UpgradePending, OutdatedService | waiting for a week                                         |
 | BackupFailed, BackupMissed                                  | the backup metrics above                                   |
+| InteractiveLogin                                            | someone logged in to a shell over SSH, for 15 minutes      |
 | EndpointDown, CertificateExpiring, DomainExpiring           | a check down; under 14 or 30 days left (with uptime)       |
 | RuleEvaluationFailing, NotificationFailing, IngestStopped   | the center itself                                          |
 | Watchdog                                                    | always, sent only to the dead-man URL                      |
@@ -299,11 +300,14 @@ A host that is down mutes its other alerts. Thresholds and durations are in [`fi
   which is root-equivalent. On a host without Docker it runs unprivileged.
 - **When the center is down**, agents keep metrics in a write-ahead log for hours and send them on its return. Logs
   are retried for some minutes and then dropped: an outage longer than that loses the logs written during it.
-- **Log retention on the hosts** (the journal, Docker's capped logs) is your baseline's; the center keeps 90 days.
+- **Log retention on the hosts** (the journal, Docker's capped logs) is your baseline's, such as [`zapotocnylubos.baseline`](https://github.com/zapotocnylubos/ansible-role-baseline); the
+  center keeps 90 days.
 - **Grafana's apt key**, shipped with the role, expires on 2027-08-22; a release before then ships the next one.
 - **The admin password** is set by the role whenever the variable changes.
 - **OutdatedService** needs `needrestart` on the host; the role does not install it, since it changes how apt
-  restarts services.
+  restarts services. [`zapotocnylubos.baseline`](https://github.com/zapotocnylubos/ansible-role-baseline) installs it.
+- **InteractiveLogin** needs a report of logins in the textfile directory, which [`zapotocnylubos.baseline`](https://github.com/zapotocnylubos/ansible-role-baseline) writes:
+  `host_interactive_login_last_timestamp_seconds{user="alice"}`. Ansible runs and `scp` do not count.
 - **`monitoring_center_publish_internal`** publishes the internal services for debugging on fixed loopback ports:
   8428, 9428, 8880, 9093 and 8080.
 - **Check mode on a new host** fails until the agent's first real run has installed `python3-apt` and

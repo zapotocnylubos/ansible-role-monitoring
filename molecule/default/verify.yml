@@ -170,14 +170,24 @@
         group: root
         mode: "0644"
 
-    - name: Watchdog, BackupFailed, BackupMissed and EndpointDown fire, and HostDown does not
+    - name: Report an interactive login a minute ago
+      ansible.builtin.copy:
+        content: |
+          host_interactive_login_last_timestamp_seconds{user="molecule"} {{ now(utc=true).timestamp() | int - 60 }}
+        dest: /var/lib/monitoring/textfile/baseline-logins.prom
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Watchdog, BackupFailed, BackupMissed, InteractiveLogin and EndpointDown fire, and HostDown does not
       ansible.builtin.uri:
         url: http://127.0.0.1:9093/api/v2/alerts?active=true
         return_content: true
       register: verify_alerts
       until: >-
-        verify_alerts.json | map(attribute='labels.alertname') | intersect(['Watchdog', 'BackupFailed', 'BackupMissed', 'EndpointDown', 'MoleculeProjectRule'])
-        | length == 5
+        verify_alerts.json | map(attribute='labels.alertname')
+        | intersect(['Watchdog', 'BackupFailed', 'BackupMissed', 'InteractiveLogin', 'EndpointDown', 'MoleculeProjectRule'])
+        | length == 6
       retries: 30
       delay: 5
       failed_when: "'HostDown' in verify_alerts.json | map(attribute='labels.alertname')"

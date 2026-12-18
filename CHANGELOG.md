@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0 (2026-12-18)
+
+- InteractiveLogin: an info alert for 15 minutes after someone logs in to a shell over SSH, from the
+  `host_interactive_login_last_timestamp_seconds` metric the baseline role writes.
+- Debian's own `docker.io`, `containerd` and `runc` are watched for waiting upgrades, beside Docker's packages.
+
 ## 1.0.0 (2026-12-17)
 
 - An agent on every host: Grafana Alloy 1.22.1 sends host and container metrics, the journal, container logs and
