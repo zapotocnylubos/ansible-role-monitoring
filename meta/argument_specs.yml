@@ -137,6 +137,9 @@ argument_specs:
         type: str
         no_log: true
         description: The SMTP password. Keep it in Ansible Vault.
+      monitoring_smtp_hello:
+        type: str
+        description: The name the center greets the mail server with. Empty is the domain of monitoring_smtp_from.
       monitoring_alert_webhooks:
         type: list
         elements: dict

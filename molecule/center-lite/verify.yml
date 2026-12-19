@@ -24,6 +24,21 @@
           - containers | selectattr('Health', 'equalto', 'healthy') | list | length == 5
         fail_msg: "{{ containers | items2dict(key_name='Service', value_name='Status') | to_json }}"
 
+    - name: Read Alertmanager's configuration
+      ansible.builtin.slurp:
+        src: /etc/compose-app/monitoring/alertmanager.yml
+      register: verify_alertmanager
+
+    # Alertmanager's own greeting, localhost, is refused by some servers, Google's SMTP relay among them.
+    - name: The center greets the mail server with the sender's domain
+      vars:
+        settings: "{{ (verify_alertmanager.content | b64decode | from_yaml).global }}"
+      ansible.builtin.assert:
+        that:
+          - settings.smtp_hello == 'example.com'
+          - settings.smtp_from == 'Monitoring <monitoring@example.com>'
+        fail_msg: "{{ settings | to_json }}"
+
     - name: Read the token the agent pushes with
       ansible.builtin.slurp:
         src: /etc/alloy/token

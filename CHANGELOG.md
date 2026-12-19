@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0 (2026-12-19)
+
+- The center greets the mail server with the domain of `monitoring_smtp_from`, or with the new
+  `monitoring_smtp_hello`, instead of Alertmanager's `localhost`, which Google's SMTP relay refuses: no alert email
+  reached it. README: a recipe for email through Google Workspace.
+
 ## 1.3.0 (2026-12-18)
 
 - The center's network is named after its project, `monitoring` by default, for a front that joins it; the old

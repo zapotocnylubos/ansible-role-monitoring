@@ -93,6 +93,9 @@ monitoring_smtp_port: 587
 monitoring_smtp_from: ""
 monitoring_smtp_username: ""
 monitoring_smtp_password: ""
+# The name the center greets the mail server with (EHLO). Empty: the domain of monitoring_smtp_from, since some
+# servers, Google's SMTP relay among them, refuse Alertmanager's own, localhost.
+monitoring_smtp_hello: ""
 # Alertmanager webhook receivers, as [{name, url}], with an optional bearer `token` and `send_resolved`.
 monitoring_alert_webhooks: []
 # A URL that alerts when its pings stop (healthchecks.io and the like). The Watchdog pings it every minute.

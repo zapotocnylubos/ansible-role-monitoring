@@ -44,7 +44,7 @@ writing a rule. From one server to a fleet: the defaults fit a small setup, and 
 roles:
   - name: zapotocnylubos.monitoring
     src: git+https://github.com/zapotocnylubos/ansible-role-monitoring.git
-    version: v1.3.0
+    version: v1.4.0
   # The center is deployed with it.
   - name: zapotocnylubos.compose_app
     src: git+https://github.com/zapotocnylubos/ansible-role-compose-app.git
@@ -185,6 +185,20 @@ monitoring_agent_scrape_targets:
   - name: shop
     url: http://127.0.0.1:9100/metrics
 ```
+
+**Email through Google Workspace.** Its SMTP relay sends as any address of your domain, so the sender needs no
+mailbox. In the Admin console, under Gmail → Routing → SMTP relay service, allow only addresses in your domains and
+require SMTP authentication and TLS; the user signs in with an app password.
+
+```yaml
+monitoring_smtp_host: smtp-relay.gmail.com
+monitoring_smtp_from: monitoring@example.com
+monitoring_smtp_username: you@example.com
+monitoring_smtp_password: "{{ vault_google_app_password }}"
+```
+
+The relay refuses a client that greets it as `localhost`, which Alertmanager does by default; the center greets with
+the sender's domain instead, or with `monitoring_smtp_hello`.
 
 **ntfy.** ntfy renders Alertmanager's webhooks with its `alertmanager` template:
 
