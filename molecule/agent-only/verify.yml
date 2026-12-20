@@ -72,7 +72,7 @@
         fail_msg: "{{ verify_heartbeat.stdout }}"
         quiet: true
 
-    # Docker keeps the last five; within its start period the check runs every second.
+    # Docker keeps the last five; once healthy, it checks every 30s.
     - name: Read the heartbeat's last health checks
       when: molecule_docker
       ansible.builtin.command: >-
@@ -80,7 +80,7 @@
         --format '{{ '{{' }}range .State.Health.Log{{ '}}' }}{{ '{{' }}.ExitCode{{ '}}' }} {{ '{{' }}end{{ '}}' }}'
       register: verify_heartbeat_checks
       until: verify_heartbeat_checks.stdout.split() | length == 5
-      retries: 30
+      retries: 75
       delay: 2
       changed_when: false
 

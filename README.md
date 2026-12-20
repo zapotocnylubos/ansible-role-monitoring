@@ -443,7 +443,7 @@ test:
   new certificate reaching both services.
 - `agent-only`, on Ubuntu 24.04 with Docker and on Debian 12 and 13 without: pushes with the host's token; the host
   state report; Alloy in the docker group only with Docker; the Docker heartbeat healthy, taking over the one of
-  before 1.5; turning Docker off removing it and its files, and a second run changing nothing; and removing the agent
+  before 1.5, its last health checks all passing within its memory limit; turning Docker off removing it and its files, and a second run changing nothing; and removing the agent
   removing its package, user, units and files, and a second removal changing nothing.
 
 ## License
