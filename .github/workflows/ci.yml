@@ -24,6 +24,9 @@ jobs:
         run: yamllint .
       - name: Run ansible-lint
         run: ansible-lint
+      # Red when an Alertmanager update changes the mail the role keeps a copy of.
+      - name: Compare the mail's template with Alertmanager's
+        run: bin/check-email-template
 
   molecule:
     runs-on: ubuntu-24.04

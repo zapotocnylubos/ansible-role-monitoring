@@ -98,6 +98,10 @@ monitoring_smtp_password: ""
 # The name the center greets the mail server with (EHLO). Empty: the domain of monitoring_smtp_from, since some
 # servers, Google's SMTP relay among them, refuse Alertmanager's own, localhost.
 monitoring_smtp_hello: ""
+# STARTTLS is required on any port but 465, which speaks TLS from the start. False never uses STARTTLS: on any
+# port but 465 mail crosses in the clear, so only for a relay on a network you trust, and without
+# monitoring_smtp_username, which is refused then.
+monitoring_smtp_require_tls: true
 # Alertmanager webhook receivers, as [{name, url}], with an optional bearer `token` and `send_resolved`.
 monitoring_alert_webhooks: []
 # A URL that alerts when its pings stop (healthchecks.io and the like). The Watchdog pings it every minute.

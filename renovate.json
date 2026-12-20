@@ -70,6 +70,17 @@
       ],
       "depNameTemplate": "zapotocnylubos/ansible-role-compose-app",
       "datasourceTemplate": "github-tags"
+    },
+    {
+      "customType": "regex",
+      "description": "The mail sink the default scenario's center sends to, in its inventory",
+      "managerFilePatterns": [
+        "/^molecule/default/inventory\\.yml$/"
+      ],
+      "matchStrings": [
+        "molecule_mail_image: (?<depName>[a-z0-9./-]+):(?<currentValue>[A-Za-z0-9._-]+)"
+      ],
+      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [

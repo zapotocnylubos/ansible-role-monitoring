@@ -242,6 +242,86 @@
       delay: 5
       changed_when: false
 
+    # As a person reads it: every link of the mail, its button and footer and each alert's Source.
+    - name: Wait for the mail of BackupFailed
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command: docker exec {{ molecule_mail }} wget -qO- http://127.0.0.1:8025/api/v1/messages
+      register: verify_mails
+      until: >-
+        verify_mails.rc == 0
+        and (verify_mails.stdout | from_json).messages | default([], true) | selectattr('Subject', 'search', 'BackupFailed')
+        | list | length > 0
+      retries: 30
+      delay: 5
+      changed_when: false
+
+    - name: Read the mail
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command: >-
+        docker exec {{ molecule_mail }} wget -qO- http://127.0.0.1:8025/api/v1/message/{{
+        ((verify_mails.stdout | from_json).messages | selectattr('Subject', 'search', 'BackupFailed') | first).ID }}
+      register: verify_mail_read
+      changed_when: false
+
+    - name: Keep the mail
+      ansible.builtin.set_fact:
+        verify_mail: "{{ verify_mail_read.stdout | from_json }}"
+
+    # The mail is HTML: its links are attribute values, & written as &amp; and + as &#43;.
+    - name: Read the links of the mail
+      ansible.builtin.set_fact:
+        verify_mail_links: >-
+          {{ verify_mail.HTML | regex_findall('href="([^"]*)"')
+             | map('replace', '&amp;', '&') | map('replace', '&#43;', '+') | unique | list }}
+
+    # The external URL is Grafana's address here, the bind address and port.
+    - name: Every link leads to Grafana's alert groups of Alertmanager or to its Explore
+      vars:
+        groups_link: "{{ grafana }}/alerting/groups?alertmanager=Alertmanager"
+        explore_link: ^{{ grafana | regex_escape }}/explore\?schemaVersion=1&panes=
+      ansible.builtin.assert:
+        that:
+          - groups_link in verify_mail_links
+          - verify_mail_links | select('match', explore_link) | list | length > 0
+          - verify_mail_links | reject('equalto', groups_link) | reject('match', explore_link) | list == []
+          - verify_mail_links | select('search', '&#|&[a-z]+;') | list == []
+        fail_msg: "{{ verify_mail_links }}"
+        quiet: true
+
+    - name: The alert's Source opens Explore on its expression
+      vars:
+        source: "{{ verify_mail_links | select('search', '/explore\\?') | first }}"
+        pane: "{{ (source | regex_replace('^.*&panes=', '') | urldecode | from_json).alr }}"
+      ansible.builtin.assert:
+        that:
+          - pane.queries[0].expr == 'backup_last_run_success == 0'
+        fail_msg: "{{ source }}"
+        quiet: true
+
+    # Without following redirects: a login page would be one.
+    - name: Grafana answers every link
+      ansible.builtin.uri:
+        url: "{{ item }}"
+        url_username: admin
+        url_password: "{{ monitoring_grafana_admin_password }}"
+        force_basic_auth: true
+        follow_redirects: none
+        status_code: 200
+      loop: "{{ verify_mail_links }}"
+
+    # Grafana's alert pages take the Alertmanager by its data source's name.
+    - name: The Alertmanager the link names is Grafana's data source of Alertmanager
+      ansible.builtin.uri:
+        url: "{{ grafana }}/api/datasources/name/Alertmanager"
+        url_username: admin
+        url_password: "{{ monitoring_grafana_admin_password }}"
+        force_basic_auth: true
+        return_content: true
+      register: verify_mail_datasource
+      failed_when: verify_mail_datasource.json.uid | default('') != 'alertmanager'
+
     - name: Only the closed port is down; the center's own checks are up
       ansible.builtin.uri:
         url: http://127.0.0.1:8080/api/v1/endpoints/statuses

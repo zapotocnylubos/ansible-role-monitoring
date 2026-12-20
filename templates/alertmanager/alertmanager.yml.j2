@@ -4,12 +4,17 @@ global:
 {% if _monitoring_email %}
   smtp_smarthost: {{ (monitoring_smtp_host ~ ':' ~ monitoring_smtp_port) | to_json }}
   smtp_from: {{ monitoring_smtp_from | to_json }}
+  smtp_require_tls: {{ monitoring_smtp_require_tls | bool | to_json }}
   smtp_hello: {{ (monitoring_smtp_hello or (monitoring_smtp_from | regex_replace('^.*@', '') | regex_replace('>.*$', ''))) | to_json }}
 {%   if monitoring_smtp_username %}
   smtp_auth_username: {{ monitoring_smtp_username | to_json }}
   smtp_auth_password: {{ monitoring_smtp_password | to_json }}
 {%   endif %}
 {% endif %}
+
+# Links to Grafana instead of Alertmanager's own UI.
+templates:
+  - /etc/alertmanager/templates/*.tmpl
 
 route:
   receiver: default

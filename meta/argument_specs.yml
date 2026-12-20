@@ -142,6 +142,11 @@ argument_specs:
       monitoring_smtp_hello:
         type: str
         description: The name the center greets the mail server with. Empty is the domain of monitoring_smtp_from.
+      monitoring_smtp_require_tls:
+        type: bool
+        description: >-
+          Whether STARTTLS is required. False never uses it: on any port but 465, which speaks TLS either way, mail
+          crosses in the clear, and monitoring_smtp_username is refused.
       monitoring_alert_webhooks:
         type: list
         elements: dict

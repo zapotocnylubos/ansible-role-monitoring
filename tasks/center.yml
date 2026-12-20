@@ -6,6 +6,9 @@
       - monitoring_grafana_admin_password | length >= 12
       - _monitoring_bind_is_loopback | bool or _monitoring_center_tls | bool or monitoring_center_allow_plain_http | bool
       - not (_monitoring_email | bool) or (monitoring_smtp_host | length > 0 and monitoring_smtp_from | length > 0)
+      - >-
+        not (_monitoring_email | bool) or monitoring_smtp_require_tls | bool or monitoring_smtp_username | length == 0
+        or monitoring_smtp_port | int == 465
       - _monitoring_ingest_port is match('^([1-9][0-9]{0,4})?$') and _monitoring_ingest_port | int <= 65535
       - _monitoring_grafana_port is match('^([1-9][0-9]{0,4})?$') and _monitoring_grafana_port | int <= 65535
       - >-
@@ -14,9 +17,11 @@
     fail_msg: >-
       With monitoring_center, monitoring_grafana_admin_password must have at least 12 characters; a non-loopback
       monitoring_center_bind_address needs monitoring_center_tls_cert and _key, or monitoring_center_allow_plain_http;
-      monitoring_alert_email_to needs monitoring_smtp_host and monitoring_smtp_from; monitoring_center_ingest_port and
-      monitoring_center_grafana_port are ports (1-65535) or empty; and an empty monitoring_center_grafana_port needs
-      monitoring_center_external_url, the address Grafana is reached at, for the links in alerts.
+      monitoring_alert_email_to needs monitoring_smtp_host and monitoring_smtp_from; monitoring_smtp_username needs
+      monitoring_smtp_require_tls, or monitoring_smtp_port 465, so that its password never crosses in the clear;
+      monitoring_center_ingest_port and monitoring_center_grafana_port are ports (1-65535) or empty; and an empty
+      monitoring_center_grafana_port needs monitoring_center_external_url, the address Grafana is reached at, for the
+      links in alerts.
     quiet: true
 
 # The messages name hosts, never tokens.
@@ -129,6 +134,8 @@
     - path: config/vmalert-logs
       mode: "0755"
     - path: config/gatus
+      mode: "0755"
+    - path: config/alertmanager
       mode: "0755"
     - path: data
       mode: "0755"
@@ -289,6 +296,14 @@
   ansible.builtin.template:
     src: vmalert/heartbeats.yml.j2
     dest: "{{ monitoring_center_dir }}/config/vmalert-logs/monitoring-heartbeats.yml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Write the notifications' templates
+  ansible.builtin.copy:
+    src: alertmanager/notifications.tmpl
+    dest: "{{ monitoring_center_dir }}/config/alertmanager/notifications.tmpl"
     owner: root
     group: root
     mode: "0644"

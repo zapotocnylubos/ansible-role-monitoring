@@ -20,3 +20,13 @@
         --volume {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/../agent-only/stub.py:/stub.py:ro
         python:3.13-slim python3 -I /stub.py 18999 /tmp/webhook.jsonl 0.0.0.0
       changed_when: true
+
+    # A mail server beside the host, whose API shows the mail it took.
+    - name: Run the mail sink
+      when: molecule_mail is defined
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command: >-
+        docker run --detach --name {{ molecule_mail }} --network {{ molecule_network }} --ip {{ molecule_mail_ip }}
+        {{ molecule_mail_image }}
+      changed_when: true

@@ -37,6 +37,7 @@
         that:
           - settings.smtp_hello == 'example.com'
           - settings.smtp_from == 'Monitoring <monitoring@example.com>'
+          - settings.smtp_require_tls == true
         fail_msg: "{{ settings | to_json }}"
 
     - name: Read the token the agent pushes with
@@ -138,6 +139,50 @@
         cmd: ../default/check_dashboards.py {{ grafana }} admin {{ monitoring_grafana_admin_password | quote }} {{ label }}
         executable: python3
       changed_when: false
+
+# A password for the mail server never crosses in the clear.
+- name: Verify a mail login without TLS
+  hosts: hosts_under_test
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read Alertmanager's configuration before
+      ansible.builtin.stat:
+        path: /etc/compose-app/monitoring/alertmanager.yml
+      register: verify_smtp_before
+
+    - name: A username without STARTTLS on port 587
+      block:
+        - name: Apply the role with a username and monitoring_smtp_require_tls false
+          ansible.builtin.include_role:
+            name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"
+          vars:
+            monitoring_smtp_require_tls: false
+            monitoring_smtp_username: monitoring@example.com
+            monitoring_smtp_password: molecule-password-not-for-production
+
+        - name: Not refused
+          ansible.builtin.set_fact:
+            verify_smtp_accepted: true
+      rescue:
+        - name: Refused, naming the variables
+          ansible.builtin.assert:
+            that:
+              - "'monitoring_smtp_require_tls' in ansible_failed_result.msg"
+              - "'monitoring_smtp_username' in ansible_failed_result.msg"
+            quiet: true
+
+    - name: Read Alertmanager's configuration after
+      ansible.builtin.stat:
+        path: /etc/compose-app/monitoring/alertmanager.yml
+      register: verify_smtp_after
+
+    - name: Refused before anything changed
+      ansible.builtin.assert:
+        that:
+          - verify_smtp_accepted is not defined
+          - verify_smtp_after.stat.checksum == verify_smtp_before.stat.checksum
+        quiet: true
 
 # Behind another proxy: empty ports publish nothing.
 - name: Verify empty ports

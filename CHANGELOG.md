@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.7.0 (2026-12-20)
+
+- Each link of an alert's mail leads to a Grafana page that shows what it promises: its button, now View in
+  Grafana, and its footer open Grafana's alert groups with the Alertmanager data source selected; they led to
+  Grafana's start page. Each alert's Source still opens Explore.
+- `monitoring_smtp_require_tls`, true by default as before: false never uses STARTTLS, so on any port but 465 mail
+  crosses in the clear, for a relay on a network you trust; a `monitoring_smtp_username` is refused with it.
+- The upgrade recreates Alertmanager once: for seconds it is away, and vmalert sends it the firing alerts again;
+  silences are kept.
+
 ## 1.6.0 (2026-12-20)
 
 - Alerts in Grafana: a data source for Alertmanager shows the firing alerts under Alerting, where silences are made

@@ -1,6 +1,6 @@
 ---
 # A Debian 13 host with Docker inside, a container booted with systemd, which runs the center and the agent, and a stub
-# webhook receiver beside it on the test network. Docker inside a container needs real Docker underneath.
+# webhook receiver and a mail sink beside it on the test network. Docker inside a container needs real Docker underneath.
 # bin/setup installs the roles and collections into .ansible.
 dependency:
   name: galaxy

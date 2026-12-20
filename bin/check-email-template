@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Checks that files/alertmanager/notifications.tmpl is Alertmanager's own mail but for the role's edits.
+
+The role's copy of Alertmanager's email.default.html changes only the button's text and the footer's link. This
+fetches the mail of the release pinned in defaults/main.yml, reverts the role's edits in its copy, and fails when the
+two differ: an Alertmanager update that changes its mail needs the copy refreshed. CI runs it in the lint job.
+"""
+import pathlib
+import re
+import sys
+import urllib.request
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+OURS = ROOT / "files" / "alertmanager" / "notifications.tmpl"
+UPSTREAM = "https://raw.githubusercontent.com/prometheus/alertmanager/{tag}/template/{name}"
+DEFINE = '{{ define "email.default.html" }}'
+
+# The role's edits, as (Alertmanager's text, the role's text): the button's text, and the footer's link, which
+# upstream is Alertmanager's external URL (here Grafana's start page).
+BUTTON = ('capitalize;">View in {{ template "__alertmanager" . }}</a>', 'capitalize;">View in Grafana</a>')
+FOOTER = ('href="{{ .ExternalURL }}"', 'href="{{ template "__alertmanagerURL" . }}"')
+
+
+def fetch(tag, name):
+    with urllib.request.urlopen(UPSTREAM.format(tag=tag, name=name), timeout=30) as response:
+        return response.read().decode()
+
+
+def html_define(text, source):
+    start = text.find(DEFINE)
+    if start < 0:
+        sys.exit(f"{source} has no {DEFINE}")
+    return text[start:].strip()
+
+
+def main():
+    defaults = (ROOT / "defaults" / "main.yml").read_text()
+    match = re.search(r"^monitoring_alertmanager_image: prom/alertmanager:(\S+)$", defaults, re.M)
+    if not match:
+        sys.exit("monitoring_alertmanager_image in defaults/main.yml names no prom/alertmanager tag")
+    tag = match.group(1)
+
+    ours = html_define(OURS.read_text(), OURS.name)
+    if ours.count(BUTTON[1]) != 1:
+        sys.exit(f"{OURS.name}: the button no longer reads View in Grafana")
+    lines = ours.replace(BUTTON[1], BUTTON[0]).splitlines()
+    footers = [i for i, line in enumerate(lines) if ">Sent by " in line]
+    if len(footers) != 1 or FOOTER[1] not in lines[footers[0]]:
+        sys.exit(f"{OURS.name}: the footer no longer links to __alertmanagerURL")
+    lines[footers[0]] = lines[footers[0]].replace(FOOTER[1], FOOTER[0])
+    reverted = "\n".join(lines)
+
+    upstream = html_define(fetch(tag, "email.tmpl"), f"Alertmanager {tag}'s email.tmpl")
+    if reverted != upstream:
+        sys.exit(
+            f"{OURS.relative_to(ROOT)} differs from Alertmanager {tag}'s email.default.html beyond the role's edits:"
+            f" copy it from {UPSTREAM.format(tag=tag, name='email.tmpl')} again and redo the button's text and the"
+            " footer's link."
+        )
+    if '{{ define "__alertmanagerURL" }}' not in fetch(tag, "default.tmpl"):
+        sys.exit(f"Alertmanager {tag} no longer defines __alertmanagerURL, which the role's copy redefines")
+    print(f"{OURS.relative_to(ROOT)} matches Alertmanager {tag}'s mail but for the role's edits")
+
+
+if __name__ == "__main__":
+    main()

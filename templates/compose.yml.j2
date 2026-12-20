@@ -223,6 +223,7 @@ services:
       - --cluster.listen-address=
     volumes:
       - ./data/alertmanager:/alertmanager
+      - ./config/alertmanager:/etc/alertmanager/templates:ro
     secrets:
       - alertmanager-config
     # Lets a webhook reach a service on the center's host, such as a local ntfy.

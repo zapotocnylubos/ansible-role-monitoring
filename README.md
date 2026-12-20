@@ -17,7 +17,9 @@ writing a rule. From one server to a fleet: the defaults fit a small setup, and 
   kill, a container restarting, clock skew, unusual outbound traffic, a failed or missed backup, a reboot or an
   upgrade waiting for a week, an interactive login, an endpoint down, a certificate or domain expiring.
 - **Alerts in Grafana**: under Alerting, the firing alerts, silences made and lifted there, and vmalert's rules with
-  their state. An alert's mail or message links to Grafana's Explore, its query from an hour before it became active.
+  their state. Each link of an alert's mail leads to Grafana: its View in Grafana button to the alert groups with
+  Alertmanager selected, each alert's Source, also in a webhook's message, to Explore with its query from an hour
+  before it became active.
 - **The monitoring is monitored**: a Watchdog pings a dead-man URL every minute, and each host writes a heartbeat to
   its journal and its Docker logs, so a quiet host is told apart from one whose logs stopped arriving.
 - **One token per host**, derived from a single secret, which can only push, and whose `host` label is forced: a
@@ -47,7 +49,7 @@ writing a rule. From one server to a fleet: the defaults fit a small setup, and 
 roles:
   - name: zapotocnylubos.monitoring
     src: git+https://github.com/zapotocnylubos/ansible-role-monitoring.git
-    version: v1.6.0
+    version: v1.7.0
   # The center and the Docker heartbeat are deployed with it.
   - name: zapotocnylubos.compose_app
     src: git+https://github.com/zapotocnylubos/ansible-role-compose-app.git
@@ -188,6 +190,7 @@ them.
 | `monitoring_smtp_username`                   | `""`                | The SMTP user.                                                                    |
 | `monitoring_smtp_password`                   | `""`                | The SMTP password. In Vault.                                                      |
 | `monitoring_smtp_hello`                      | sender's domain     | The name the center greets the mail server with.                                  |
+| `monitoring_smtp_require_tls`                | `true`              | False never uses STARTTLS: in the clear but on 465, and with no username.         |
 | `monitoring_alert_webhooks`                  | `[]`                | Webhook receivers, as `{name, url}` with an optional `token` and `send_resolved`. |
 | `monitoring_center_deadman_url`              | `""`                | A dead-man check the Watchdog pings every minute.                                 |
 | `monitoring_uptime_checks`                   | `[]`                | Gatus endpoints to check from the center.                                         |
@@ -403,10 +406,13 @@ A host that is down mutes its other alerts. Thresholds and durations are in [`fi
   `host_interactive_login_last_timestamp_seconds{user="alice"}`. Ansible runs and `scp` do not count.
 - **Alerts in Grafana** come from vmalert's rule files, the role's and `monitoring_center_rules`, not from rules made in
   Grafana, which would reach no one. Its list leaves out the heartbeat's recording rules. Explore and silences are
-  for Editors and Admins. Grafana's Alerting pages open on Grafana's own Alertmanager, which receives nothing: pick
-  "Alertmanager" in their Alertmanager picker first, or a silence made there silences nothing. A silenced Watchdog
-  stops the dead-man pings, so the outside check fires. Alertmanager's own links in a mail, such as "View in
-  Alertmanager", lead to Grafana's start page: open Alerting there.
+  for Editors and Admins. A mail's View in Grafana opens the alert groups with Alertmanager selected. Opened from
+  Grafana's menu, its Alerting pages may show Grafana's own Alertmanager, which receives nothing: pick "Alertmanager"
+  in their Alertmanager picker first, or a silence made there silences nothing. A silenced Watchdog stops the dead-man
+  pings, so the outside check fires.
+- **`monitoring_smtp_require_tls: false`** never uses STARTTLS, so on any port but 465 mail crosses in the clear:
+  only for a relay on a network you trust. A `monitoring_smtp_username` is refused with it, since its password would
+  cross in the clear too.
 - **`monitoring_center_publish_internal`** publishes the internal services for debugging on fixed loopback ports:
   8428, 9428, 8880, 9093 and 8080.
 - **Check mode** works on a host the agent has not run on yet, given `python3-apt`, which Ansible's apt module needs
@@ -431,6 +437,7 @@ bin/setup                      # the locked tools in .venv and the pinned collec
 .venv/bin/yamllint . && .venv/bin/ansible-lint
 .venv/bin/molecule test --all  # needs Docker: each host is a privileged container booted with systemd
 bin/dashboards                 # regenerates files/dashboards after editing it
+bin/check-email-template       # compares the mail's template with the pinned Alertmanager's, as CI does
 ```
 
 Each scenario runs check mode on a fresh host and on a converged one, and a second run that changes nothing. They
@@ -440,14 +447,15 @@ test:
   `host` label is forced, and a wrong one refused; the agent's host, systemd, container, app, textfile and host state
   metrics and its journal, Docker and heartbeat logs arriving; every rule loading; Watchdog, BackupFailed,
   BackupMissed, InteractiveLogin, EndpointDown and a project's rule firing, and HostDown not; delivery to a webhook and
-  the dead-man URL; an alert's link opening Grafana's Explore with its expression; the rules listed in Grafana; the
-  uptime checks; every dashboard query; a project's dashboard in its folder; the data sources, Alertmanager's too;
-  a dump of Grafana's and Alertmanager's data before a change; and a rotated token, admin password and dead-man URL
-  reaching vmauth, Grafana and Alertmanager.
+  the dead-man URL; an alert's link opening Grafana's Explore with its expression; an alert's mail, taken by a mail
+  server in the clear, every link of which Grafana answers, each one its alert groups with Alertmanager selected or
+  Explore; the rules listed in Grafana; the uptime checks; every dashboard query; a project's dashboard in its folder;
+  the data sources, Alertmanager's too; a dump of Grafana's and Alertmanager's data before a change; and a rotated
+  token, admin password and dead-man URL reaching vmauth, Grafana and Alertmanager.
 - `center-lite`, without logs and uptime checks: five healthy services; a token derived from the secret; no log
   route, heartbeat or uptime dashboard, and only the VictoriaMetrics and Alertmanager data sources; the mail
-  greeting; empty ports publishing nothing, and an empty Grafana port without `monitoring_center_external_url`
-  refused.
+  greeting and STARTTLS required; a mail login without STARTTLS refused; empty ports publishing nothing, and an empty
+  Grafana port without `monitoring_center_external_url` refused.
 - `center-tls`: Grafana and the ingest port over HTTPS from outside the host; a push stored under its agent's label;
   vmauth scraped over TLS; Alertmanager at `/` under an external URL with a path, and an alert's link keeping that
   path without its trailing slash; HostDown for a silent host; and a new certificate reaching both services.

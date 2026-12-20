@@ -7,6 +7,9 @@ all:
     molecule_subnet: 10.89.98.0/24
     molecule_stub: monitoring-test-default-stub
     molecule_stub_ip: 10.89.98.20
+    molecule_mail: monitoring-test-default-mail
+    molecule_mail_ip: 10.89.98.21
+    molecule_mail_image: axllent/mailpit:v1.34.1
   children:
     hosts_under_test:
       vars:
@@ -55,6 +58,12 @@ all:
           monitoring_center_dashboards:
             - path: "{{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/project-dashboard.json"
               folder: Molecule
+          # The mail sink beside the host, which takes mail in the clear on its port 1025.
+          monitoring_alert_email_to: alerts@example.com
+          monitoring_smtp_host: 10.89.98.21
+          monitoring_smtp_port: 1025
+          monitoring_smtp_from: Monitoring <monitoring@example.com>
+          monitoring_smtp_require_tls: false
           monitoring_alert_webhooks:
             - name: molecule
               url: http://10.89.98.20:18999/alerts
