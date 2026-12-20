@@ -1,9 +1,38 @@
 ---
 - name: Prepare
-  hosts: all
+  hosts: hosts_under_test
   become: true
   gather_facts: false
   tasks:
+    - name: Apply the docker role
+      when: molecule_docker
+      ansible.builtin.include_role:
+        name: zapotocnylubos.docker
+
+    # As the role ran it before 1.5, from the directory compose_app takes it over in.
+    - name: Run the Docker heartbeat of before 1.5
+      when: molecule_docker
+      block:
+        - name: Create the heartbeat's directory
+          ansible.builtin.file:
+            path: /var/lib/monitoring/heartbeat
+            state: directory
+            owner: root
+            group: root
+            mode: "0755"
+
+        - name: Write the heartbeat's compose file of before 1.5
+          ansible.builtin.copy:
+            src: heartbeat-1.4.yml
+            dest: /var/lib/monitoring/heartbeat/compose.yml
+            owner: root
+            group: root
+            mode: "0644"
+
+        - name: Start the heartbeat of before 1.5
+          ansible.builtin.command: docker compose --project-directory /var/lib/monitoring/heartbeat up --detach --quiet-pull
+          changed_when: true
+
     - name: Copy the stub ingest endpoint
       ansible.builtin.copy:
         src: stub.py

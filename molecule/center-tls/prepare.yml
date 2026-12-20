@@ -1,17 +1,25 @@
 ---
-- name: Prepare
-  hosts: instance
+- name: Install Docker
+  ansible.builtin.import_playbook: ../default/prepare.yml
+
+# Two certificates of one CA: the second replaces the first in verify.
+- name: Make the certificates
+  hosts: hosts_under_test
   gather_facts: false
   tasks:
-    - name: Make a private CA and a certificate for monitor.example.test
+    - name: Make a private CA and two certificates for monitor.example.test
+      delegate_to: localhost
+      run_once: true
       ansible.builtin.shell: |
         set -eu
-        mkdir -p /tmp/molecule-tls && cd /tmp/molecule-tls
+        mkdir -p {{ molecule_tls | quote }} && cd {{ molecule_tls | quote }}
         openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \
           -subj /CN=molecule-ca -keyout ca.key -out ca.crt
-        openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=monitor.example.test \
-          -addext subjectAltName=DNS:monitor.example.test -keyout server.key -out server.csr
-        openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 2 \
-          -copy_extensions copy -out server.crt
+        for name in server rotated; do
+          openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=monitor.example.test \
+            -addext subjectAltName=DNS:monitor.example.test -keyout $name.key -out $name.csr
+          openssl x509 -req -in $name.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 2 \
+            -copy_extensions copy -out $name.crt
+        done
       args:
-        creates: /tmp/molecule-tls/server.crt
+        creates: "{{ molecule_tls }}/rotated.crt"

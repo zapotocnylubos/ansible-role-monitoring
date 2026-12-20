@@ -94,8 +94,10 @@ services:
       - vmauth-tls-cert
       - vmauth-tls-key
 {% endif %}
+{% if _monitoring_ingest_port | length > 0 %}
     ports:
-      - "{{ monitoring_center_bind_address }}:{{ monitoring_center_ingest_port }}:8427"
+      - "{{ monitoring_center_bind_address }}:{{ _monitoring_ingest_port }}:8427"
+{% endif %}
     healthcheck:
       test:
         - CMD
@@ -301,8 +303,10 @@ services:
       - grafana-tls-cert
       - grafana-tls-key
 {% endif %}
+{% if _monitoring_grafana_port | length > 0 %}
     ports:
-      - "{{ monitoring_center_bind_address }}:{{ monitoring_center_grafana_port }}:3000"
+      - "{{ monitoring_center_bind_address }}:{{ _monitoring_grafana_port }}:3000"
+{% endif %}
     healthcheck:
       test:
         - CMD

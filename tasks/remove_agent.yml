@@ -1,9 +1,9 @@
 ---
 # Undoes agent.yml. Files other roles wrote into the textfile directory, such as backup reports, are left alone.
 - name: Stop the heartbeat container
-  ansible.builtin.command: docker compose --project-directory /var/lib/monitoring/heartbeat down --remove-orphans
+  ansible.builtin.command: docker compose --project-directory {{ _monitoring_heartbeat_dir }} down --remove-orphans
   args:
-    removes: /var/lib/monitoring/heartbeat/compose.yml
+    removes: "{{ _monitoring_heartbeat_dir }}/compose.yml"
   register: monitoring_heartbeat_down
   # With no compose file the command does not run, which `removes` reports as unchanged.
   changed_when: monitoring_heartbeat_down.rc == 0 and 'skipped, since' not in monitoring_heartbeat_down.stdout
@@ -67,9 +67,14 @@
     - /etc/systemd/system/monitoring-host-state.service
     - /etc/systemd/system/monitoring-host-state.timer
     - /usr/local/libexec/monitoring
-    - /var/lib/monitoring/heartbeat
     - "{{ _monitoring_textfile_dir }}/host-state.prom"
   register: monitoring_remove_files
+
+- name: Remove the heartbeat's files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ _monitoring_heartbeat_paths }}"
 
 - name: Forget the removed units  # noqa: no-handler - removal has no later point for a handler to run at
   when: monitoring_remove_files is changed

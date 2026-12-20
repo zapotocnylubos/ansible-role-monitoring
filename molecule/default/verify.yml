@@ -1,6 +1,6 @@
 ---
 - name: Verify
-  hosts: all
+  hosts: hosts_under_test
   become: true
   gather_facts: false
   vars:
@@ -193,15 +193,16 @@
       failed_when: "'HostDown' in verify_alerts.json | map(attribute='labels.alertname')"
 
     - name: Alertmanager delivered the Watchdog to the dead-man URL, and the backup alerts to the webhook
-      ansible.builtin.slurp:
-        src: /var/tmp/monitoring-webhook.jsonl
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command: docker exec {{ molecule_stub }} cat /tmp/webhook.jsonl
       register: verify_webhook
       until: >-
-        verify_webhook.content is defined
-        and ((verify_webhook.content | b64decode).splitlines() | map('from_json') | map(attribute='path') | unique | sort)
-            == ['/alerts', '/deadman']
+        verify_webhook.rc == 0
+        and (verify_webhook.stdout_lines | map('from_json') | map(attribute='path') | unique | sort) == ['/alerts', '/deadman']
       retries: 30
       delay: 5
+      changed_when: false
 
     - name: Only the closed port is down; the center's own checks are up
       ansible.builtin.uri:
@@ -249,7 +250,7 @@
 
 # A change of the running center takes a dump of Grafana's and Alertmanager's data first.
 - name: Verify the dump before a change
-  hosts: all
+  hosts: hosts_under_test
   become: true
   gather_facts: false
   tasks:
@@ -277,3 +278,63 @@
           - verify_dump.stdout_lines == ['alertmanager', 'grafana']
         fail_msg: "{{ verify_dump.stdout_lines }}"
         quiet: true
+
+# Each of the center's secrets reaches the service that uses it: an agent's token vmauth, the admin password Grafana,
+# the dead-man URL Alertmanager.
+- name: Verify rotated secrets
+  hosts: hosts_under_test
+  become: true
+  gather_facts: false
+  vars:
+    ingest: http://127.0.0.1:8427
+    grafana: http://127.0.0.1:3000
+    rotated:
+      monitoring_agent_token: molecule-rotated-token-not-for-production-0123
+      monitoring_grafana_admin_password: molecule-rotated-password-not-for-production
+      monitoring_center_deadman_url: http://{{ molecule_stub_ip }}:18999/deadman-rotated
+  tasks:
+    - name: Apply the role again with every secret rotated
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command: >-
+        ansible-playbook --inventory {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/inventory.yml
+        {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/converge.yml
+        --limit {{ inventory_hostname }} --extra-vars {{ rotated | to_json | quote }}
+      changed_when: true
+
+    - name: The ingest port takes the new token and refuses the old one
+      ansible.builtin.uri:
+        url: "{{ ingest }}/api/v1/import/prometheus"
+        method: POST
+        headers:
+          Authorization: Bearer {{ item.token }}
+        body: molecule_rotation_probe 1
+        status_code: "{{ item.status }}"
+      loop:
+        - {token: "{{ rotated.monitoring_agent_token }}", status: 204}
+        - {token: "{{ monitoring_agent_token }}", status: 401}
+      loop_control:
+        label: "{{ item.status }}"
+
+    - name: Grafana takes the new admin password and refuses the old one
+      ansible.builtin.uri:
+        url: "{{ grafana }}/api/org"
+        url_username: admin
+        url_password: "{{ item.password }}"
+        force_basic_auth: true
+        status_code: "{{ item.status }}"
+      loop:
+        - {password: "{{ rotated.monitoring_grafana_admin_password }}", status: 200}
+        - {password: "{{ monitoring_grafana_admin_password }}", status: 401}
+      loop_control:
+        label: "{{ item.status }}"
+
+    - name: Alertmanager pings the new dead-man URL
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command: docker exec {{ molecule_stub }} cat /tmp/webhook.jsonl
+      register: verify_rotated_deadman
+      until: "'/deadman-rotated' in verify_rotated_deadman.stdout_lines | map('from_json') | map(attribute='path')"
+      retries: 30
+      delay: 5
+      changed_when: false

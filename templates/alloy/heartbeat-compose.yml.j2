@@ -1,6 +1,7 @@
 # {{ ansible_managed }}
 # Prints a line to its container log every minute, so the center can tell a working Docker log input from a quiet one.
-name: monitoring-agent
+# It needs no network, so the stack has none.
+name: {{ _monitoring_heartbeat_project }}
 
 services:
   heartbeat:
@@ -13,10 +14,22 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    tmpfs:
+      - /tmp
     command:
       - sh
       - -c
-      - while true; do echo monitoring-heartbeat; sleep 60; done
+      - while true; do echo monitoring-heartbeat; touch /tmp/beat; sleep 60; done
+    # Healthy while the loop has gone round within the last two minutes.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - test $$(( $$(date +%s) - $$(stat -c %Y /tmp/beat) )) -lt 120
+      interval: 30s
+      timeout: 5s
+      retries: 2
+      start_period: 10s
+      start_interval: 1s
     deploy:
       resources:
         limits:

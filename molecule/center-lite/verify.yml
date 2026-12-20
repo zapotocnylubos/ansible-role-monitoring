@@ -1,6 +1,6 @@
 ---
 - name: Verify
-  hosts: all
+  hosts: hosts_under_test
   become: true
   gather_facts: false
   vars:
@@ -138,3 +138,57 @@
         cmd: ../default/check_dashboards.py {{ grafana }} admin {{ monitoring_grafana_admin_password | quote }} {{ label }}
         executable: python3
       changed_when: false
+
+# Behind another proxy: empty ports publish nothing.
+- name: Verify empty ports
+  hosts: hosts_under_test
+  become: true
+  gather_facts: false
+  tasks:
+    - name: An empty Grafana port without the address Grafana is reached at
+      block:
+        - name: Apply the role with an empty Grafana port and no external URL
+          ansible.builtin.include_role:
+            name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"
+          vars:
+            monitoring_center_grafana_port: ""
+
+        - name: Not refused
+          ansible.builtin.set_fact:
+            verify_no_url_accepted: true
+      rescue:
+        - name: Refused before anything changed
+          ansible.builtin.assert:
+            that:
+              - "'monitoring_center_external_url' in ansible_failed_result.msg"
+            quiet: true
+
+    - name: Refused
+      ansible.builtin.assert:
+        that:
+          - verify_no_url_accepted is not defined
+        quiet: true
+
+    - name: Apply the role with empty ports
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command: >-
+        ansible-playbook --inventory {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/inventory.yml
+        {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/../default/converge.yml --limit {{ inventory_hostname }}
+        --extra-vars '{"monitoring_center_ingest_port": "", "monitoring_center_grafana_port": "",
+        "monitoring_center_external_url": "https://grafana.example.test"}'
+      changed_when: true
+
+    - name: List the center's published ports
+      ansible.builtin.command: docker compose --project-name monitoring ps --format json
+      register: verify_published
+      changed_when: false
+
+    - name: Nothing is published, and every service still runs
+      vars:
+        containers: "{{ verify_published.stdout_lines | map('from_json') | list }}"
+      ansible.builtin.assert:
+        that:
+          - containers | map(attribute='Publishers') | select | flatten | selectattr('PublishedPort', 'gt', 0) | list | length == 0
+          - containers | selectattr('Health', 'equalto', 'healthy') | list | length == 5
+        fail_msg: "{{ containers | items2dict(key_name='Service', value_name='Publishers') | to_json }}"

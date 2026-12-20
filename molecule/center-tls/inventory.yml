@@ -1,18 +1,37 @@
 ---
-# The center alone, with TLS from a private CA made in prepare. `remote` is an agent that is never applied: it only
-# gives the center a token to accept, which verify pushes with over HTTPS.
+# The center alone, with TLS from a private CA made in prepare on the controller, published on every address of its
+# host. `remote` is an agent that is never applied: it only gives the center a token to accept, which verify pushes
+# with over HTTPS from outside the host.
 all:
+  vars:
+    molecule_network: monitoring-test-center-tls
+    molecule_subnet: 10.89.101.0/24
+    molecule_center_ip: 10.89.101.10
+    molecule_tls: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/tls"
   children:
+    hosts_under_test:
+      vars:
+        # On the group, not on all: the implicit localhost that delegated tasks run on must stay local.
+        ansible_connection: community.docker.docker
+        ansible_host: "{{ container_name }}"
+        container_name: "{{ molecule_network }}-{{ inventory_hostname }}"
+        # Docker Hub limits anonymous pulls per address, which shared runners exhaust; Google mirrors it without a limit.
+        docker_daemon:
+          registry-mirrors:
+            - https://mirror.gcr.io
+      hosts:
+        instance:
     fleet:
       hosts:
         instance:
-          ansible_connection: local
+          container_ip: 10.89.101.10
+          molecule_image: debian:13
           monitoring_center: true
           monitoring_grafana_admin_password: molecule-password-not-for-production
           monitoring_center_agents_group: fleet
           monitoring_center_bind_address: 0.0.0.0
-          monitoring_center_tls_cert: "{{ lookup('ansible.builtin.file', '/tmp/molecule-tls/server.crt') }}"
-          monitoring_center_tls_key: "{{ lookup('ansible.builtin.file', '/tmp/molecule-tls/server.key') }}"
+          monitoring_center_tls_cert: "{{ lookup('ansible.builtin.file', molecule_tls ~ '/' ~ (molecule_tls_name | default('server')) ~ '.crt') }}"
+          monitoring_center_tls_key: "{{ lookup('ansible.builtin.file', molecule_tls ~ '/' ~ (molecule_tls_name | default('server')) ~ '.key') }}"
           monitoring_center_publish_internal: true
           monitoring_center_external_url: https://monitor.example.test/grafana
           monitoring_center_evaluation_interval: 10s

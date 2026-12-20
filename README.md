@@ -34,7 +34,8 @@ writing a rule. From one server to a fleet: the defaults fit a small setup, and 
   [`zapotocnylubos.docker`](https://github.com/zapotocnylubos/ansible-role-docker)), and disk for the retention you choose.
   Each service has a memory limit, a variable; a small fleet uses well under them. With logs, the first start
   downloads Grafana's VictoriaLogs plugin from grafana.com.
-- On an agent that runs Docker: the Compose plugin too, for the heartbeat container.
+- On an agent that runs Docker: the Compose plugin too, for the heartbeat container, which compose_app deploys like
+  the center.
 - A network path from the agents to the center's ingest port (see [Reaching the center](#reaching-the-center)).
 
 ## Install
@@ -44,8 +45,8 @@ writing a rule. From one server to a fleet: the defaults fit a small setup, and 
 roles:
   - name: zapotocnylubos.monitoring
     src: git+https://github.com/zapotocnylubos/ansible-role-monitoring.git
-    version: v1.4.0
-  # The center is deployed with it.
+    version: v1.5.0
+  # The center and the Docker heartbeat are deployed with it.
   - name: zapotocnylubos.compose_app
     src: git+https://github.com/zapotocnylubos/ansible-role-compose-app.git
     version: v1.0.0
@@ -111,6 +112,10 @@ By default the center publishes Grafana and the ingest port on `127.0.0.1` only.
 - **TLS from the role**: set `monitoring_center_tls_cert` and `monitoring_center_tls_key`; see the TLS recipe.
 - **Whatever you already run in front**: keep the center on loopback and forward to `127.0.0.1:8427` and
   `127.0.0.1:3000` with your reverse proxy or VPN (Caddy, Traefik, WireGuard, `tailscale serve`, ...).
+- **A proxy in another Compose stack**: it joins the center's network, `monitoring`, and reaches
+  `monitoring-vmauth-1:8427` and `monitoring-grafana-1:3000`. Set `monitoring_center_ingest_port` and
+  `monitoring_center_grafana_port` empty and nothing is published; an empty Grafana port needs
+  `monitoring_center_external_url`.
 
 When people open Grafana at another address than the bind address, set it so alerts link to it:
 
@@ -120,32 +125,99 @@ monitoring_center_external_url: https://monitor.example.com
 
 ## Options
 
-The ones you are most likely to change. Every option is in [`defaults/main.yml`](defaults/main.yml) and described in
-[`meta/argument_specs.yml`](meta/argument_specs.yml).
+Every variable, in [`defaults/main.yml`](defaults/main.yml) with a comment and in
+[`meta/argument_specs.yml`](meta/argument_specs.yml). Pinned versions are in `defaults/main.yml`, where Renovate updates
+them.
 
-| Variable                            | Default     | What it does                                                  |
-| ----------------------------------- | ----------- | ------------------------------------------------------------- |
-| `monitoring_agent`                  | `false`     | Run the agent on this host.                                   |
-| `monitoring_center`                 | `false`     | Run the center on this host.                                  |
-| `monitoring_center_url`             | required    | Where agents push to.                                         |
-| `monitoring_token_secret`           | required    | The fleet's secret, from which hosts' tokens are derived. In Vault. |
-| `monitoring_agent_token`            | `""`        | One host's own token instead of the derived one. In Vault.    |
-| `monitoring_logs`                   | `true`      | Collect logs. In `group_vars/all`, so the center and agents agree. |
-| `monitoring_uptime`                 | `true`      | Run Gatus for uptime checks and certificate and domain expiry. |
-| `monitoring_labels`                 | `{}`        | Labels on all of a host's data, such as `project`.            |
-| `monitoring_agent_scrape_targets`   | `[]`        | Your apps' local `/metrics` endpoints.                        |
-| `monitoring_center_bind_address`    | `127.0.0.1` | Where the center publishes Grafana and the ingest port.       |
-| `monitoring_center_external_url`    | bind address | Where people open Grafana; alerts link to it.                |
-| `monitoring_grafana_admin_password` | required    | Grafana's admin password. In Vault.                           |
-| `monitoring_alert_email_to`         | `""`        | Where alert emails go, with the `monitoring_smtp_*` settings. |
-| `monitoring_alert_webhooks`         | `[]`        | Webhook receivers: ntfy, chat bridges, anything.              |
-| `monitoring_center_deadman_url`     | `""`        | A dead-man check the Watchdog pings every minute.             |
-| `monitoring_uptime_checks`          | `[]`        | Gatus endpoints to check from the center.                     |
-| `monitoring_domains`                | `[]`        | Domains whose registration expiry is watched.                 |
-| `monitoring_center_alert_overrides` | `{}`        | Turn off or retune a default alert.                           |
-| `monitoring_metrics_retention`      | `13M`       | How long metrics are kept.                                    |
-| `monitoring_logs_retention`         | `90d`       | How long logs are kept, with `monitoring_logs_max_disk`.      |
-| `monitoring_agent_remove`           | `false`     | Remove the agent from a host (with `monitoring_agent: false`). |
+### Which parts run, and what is shared
+
+| Variable                  | Default        | What it does                                                                        |
+| ------------------------- | -------------- | ----------------------------------------------------------------------------------- |
+| `monitoring_agent`        | `false`        | Run the agent on this host. In inventory.                                           |
+| `monitoring_center`       | `false`        | Run the center on this host. In inventory.                                          |
+| `monitoring_agent_remove` | `false`        | Remove everything the agent installed, with `monitoring_agent: false`.              |
+| `monitoring_host_label`   | inventory name | The `host` label of this host's data. Unique across the fleet.                      |
+| `monitoring_labels`       | `{}`           | Extra labels on all of a host's data, such as `project`.                            |
+| `monitoring_token_secret` | required       | The fleet's secret, 32+ characters, from which hosts' tokens are derived. In Vault. |
+| `monitoring_logs`         | `true`         | Collect logs, on the center and the agents. In `group_vars/all`.                    |
+| `monitoring_uptime`       | `true`         | Run Gatus for uptime checks and certificate and domain expiry.                      |
+
+### Agent
+
+| Variable                            | Default                           | What it does                                                                  |
+| ----------------------------------- | --------------------------------- | ----------------------------------------------------------------------------- |
+| `monitoring_center_url`             | required                          | Where agents push to: the center's ingest port.                               |
+| `monitoring_agent_token`            | `""`                              | One host's own token, 32+ characters, instead of the derived one. In Vault.   |
+| `monitoring_center_ca_cert`         | `""`                              | A PEM CA the agent trusts for the center's TLS. Empty: the system's.          |
+| `monitoring_alloy_version`          | pinned                            | Grafana Alloy's package version.                                              |
+| `monitoring_agent_scrape_targets`   | `[]`                              | Your apps' local `/metrics` endpoints, as `{name, url}`.                      |
+| `monitoring_agent_scrape_interval`  | `30s`                             | How often the agent scrapes; 10s or longer.                                   |
+| `monitoring_agent_docker`           | `""`                              | Collect container metrics and logs. Empty: when the Docker socket exists.     |
+| `monitoring_agent_heartbeat`        | `true`                            | A heartbeat line to the journal and Docker logs every minute (with logs).     |
+| `monitoring_agent_heartbeat_image`  | pinned                            | The Docker heartbeat's image.                                                 |
+| `monitoring_agent_watched_packages` | Docker, containerd, runc, kernels | Packages left out of unattended upgrades whose waiting upgrades are reported. |
+| `monitoring_agent_memory_max`       | `512M`                            | The agent's systemd `MemoryMax`.                                              |
+
+### Center
+
+| Variable                                     | Default             | What it does                                                                      |
+| -------------------------------------------- | ------------------- | --------------------------------------------------------------------------------- |
+| `monitoring_center_dir`                      | `/srv/monitoring`   | Where the center's stack lives.                                                   |
+| `monitoring_center_project_name`             | `monitoring`        | Its Compose project name, and its network's.                                      |
+| `monitoring_center_agents_group`             | `all`               | The inventory group whose hosts with the agent are the fleet.                     |
+| `monitoring_center_bind_address`             | `127.0.0.1`         | Where the center publishes Grafana and the ingest port.                           |
+| `monitoring_center_ingest_port`              | `8427`              | The ingest port agents push to; empty publishes none.                             |
+| `monitoring_center_grafana_port`             | `3000`              | Grafana's port; empty publishes none, and needs `monitoring_center_external_url`. |
+| `monitoring_center_allow_plain_http`         | `false`             | Allow a non-loopback bind address without TLS.                                    |
+| `monitoring_center_tls_cert`                 | `""`                | A PEM certificate for vmauth and Grafana. Empty: plain HTTP.                      |
+| `monitoring_center_tls_key`                  | `""`                | Its PEM private key. In Vault.                                                    |
+| `monitoring_center_external_url`             | bind address        | Where people open Grafana; alerts link to it.                                     |
+| `monitoring_center_publish_internal`         | `false`             | Publish the internal services on loopback, for debugging.                         |
+| `monitoring_grafana_admin_password`          | required            | Grafana's admin password, 12+ characters. In Vault.                               |
+| `monitoring_grafana_environment`             | `{}`                | Extra `GF_*` settings for Grafana.                                                |
+| `monitoring_metrics_retention`               | `13M`               | How long metrics are kept.                                                        |
+| `monitoring_metrics_min_free_disk`           | `1GiB`              | VictoriaMetrics stops taking samples below this much free disk.                   |
+| `monitoring_logs_retention`                  | `90d`               | How long logs are kept.                                                           |
+| `monitoring_logs_max_disk`                   | `20GiB`             | The most disk logs may use.                                                       |
+| `monitoring_alert_email_to`                  | `""`                | Where alert emails go. Empty: no email.                                           |
+| `monitoring_smtp_host`                       | required with email | The SMTP server.                                                                  |
+| `monitoring_smtp_port`                       | `587`               | The SMTP port.                                                                    |
+| `monitoring_smtp_from`                       | required with email | The sender address.                                                               |
+| `monitoring_smtp_username`                   | `""`                | The SMTP user.                                                                    |
+| `monitoring_smtp_password`                   | `""`                | The SMTP password. In Vault.                                                      |
+| `monitoring_smtp_hello`                      | sender's domain     | The name the center greets the mail server with.                                  |
+| `monitoring_alert_webhooks`                  | `[]`                | Webhook receivers, as `{name, url}` with an optional `token` and `send_resolved`. |
+| `monitoring_center_deadman_url`              | `""`                | A dead-man check the Watchdog pings every minute.                                 |
+| `monitoring_uptime_checks`                   | `[]`                | Gatus endpoints to check from the center.                                         |
+| `monitoring_uptime_interval`                 | `1m`                | How often each uptime check runs.                                                 |
+| `monitoring_domains`                         | `[]`                | Domains whose registration expiry is watched.                                     |
+| `monitoring_backup_max_age`                  | `26h`               | How old the last backup may be before BackupMissed.                               |
+| `monitoring_center_absence_window`           | `5m`                | How long a host may be silent before HostDown or HeartbeatMissing.                |
+| `monitoring_center_evaluation_interval`      | `1m`                | How often the rules are evaluated.                                                |
+| `monitoring_center_alert_overrides`          | `{}`                | Turn off or retune a default alert: `enabled`, `for`, `threshold`.                |
+| `monitoring_center_rules`                    | `[]`                | Your own vmalert rule files, on the controller.                                   |
+| `monitoring_center_dashboards`               | `[]`                | Your own dashboards: a path, or `{path, folder}`.                                 |
+| `monitoring_alertmanager_group_wait`         | `30s`               | Alertmanager's `group_wait`.                                                      |
+| `monitoring_alertmanager_group_interval`     | `5m`                | Alertmanager's `group_interval`.                                                  |
+| `monitoring_alertmanager_repeat_interval`    | `4h`                | Alertmanager's `repeat_interval`.                                                 |
+| `monitoring_victoriametrics_image`           | pinned              | VictoriaMetrics' image.                                                           |
+| `monitoring_victorialogs_image`              | pinned              | VictoriaLogs' image.                                                              |
+| `monitoring_vmauth_image`                    | pinned              | vmauth's image.                                                                   |
+| `monitoring_vmalert_image`                   | pinned              | vmalert's image.                                                                  |
+| `monitoring_alertmanager_image`              | pinned              | Alertmanager's image.                                                             |
+| `monitoring_gatus_image`                     | pinned              | Gatus' image.                                                                     |
+| `monitoring_grafana_image`                   | pinned              | Grafana's image.                                                                  |
+| `monitoring_victorialogs_datasource_version` | pinned              | Grafana's VictoriaLogs plugin.                                                    |
+| `monitoring_victoriametrics_memory_limit`    | `1g`                | VictoriaMetrics' memory limit.                                                    |
+| `monitoring_victorialogs_memory_limit`       | `1g`                | VictoriaLogs' memory limit.                                                       |
+| `monitoring_vmauth_memory_limit`             | `128m`              | vmauth's memory limit.                                                            |
+| `monitoring_vmalert_memory_limit`            | `256m`              | Each vmalert's memory limit.                                                      |
+| `monitoring_alertmanager_memory_limit`       | `128m`              | Alertmanager's memory limit.                                                      |
+| `monitoring_gatus_memory_limit`              | `64m`               | Gatus' memory limit.                                                              |
+| `monitoring_grafana_memory_limit`            | `512m`              | Grafana's memory limit.                                                           |
+| `monitoring_log_max_size`                    | `10m`               | The size of each container log file Docker keeps.                                 |
+| `monitoring_log_max_file`                    | `3`                 | How many container log files Docker keeps.                                        |
+| `monitoring_wait_timeout`                    | `300`               | Seconds to wait for every service to be healthy.                                  |
 
 ## Recipes
 
@@ -267,8 +339,9 @@ monitoring_agent: false
 monitoring_agent_remove: true
 ```
 
-It stops and purges Alloy and removes the agent's repository, timers, heartbeat and files; reports other jobs wrote
-into the textfile directory stay. Apply the center afterwards, or simply drop the host from the inventory, to stop
+It stops and purges Alloy and removes the agent's repository, timers, heartbeat and files. What other roles share
+stays: reports other jobs wrote into the textfile directory, compose_app's `/etc/compose-app` and
+`/var/backups/compose-app`, the `python3-yaml` and `zstd` packages, and the heartbeat's busybox image. Apply the center afterwards, or simply drop the host from the inventory, to stop
 alerting on it.
 
 **A small center.** Leave out what you do not need. Without logs, there is no VictoriaLogs, no log shipping from
@@ -328,13 +401,13 @@ A host that is down mutes its other alerts. Thresholds and durations are in [`fi
   `host_interactive_login_last_timestamp_seconds{user="alice"}`. Ansible runs and `scp` do not count.
 - **`monitoring_center_publish_internal`** publishes the internal services for debugging on fixed loopback ports:
   8428, 9428, 8880, 9093 and 8080.
-- **Check mode on a new host** fails until the agent's first real run has installed `python3-apt` and
-  `python3-debian`.
+- **Check mode** works on a host the agent has not run on yet, given `python3-apt`, which Ansible's apt module needs
+  for it; it skips what needs Alloy installed.
 - **The center is deployed by [`zapotocnylubos.compose_app`](https://github.com/zapotocnylubos/ansible-role-compose-app)**,
   like every other stack on the host. Its secrets are in `/etc/compose-app/monitoring/`, readable by root only. Before
   every change it dumps Grafana's settings and Alertmanager's silences to `/var/backups/compose-app/monitoring/`,
   keeping the newest three. A full backup is still stopping the center and copying `/srv/monitoring/data`, where they
-  live.
+  live. An agent's Docker heartbeat is its stack too, `monitoring-agent` in `/var/lib/monitoring/heartbeat`.
 
 ## Keeping it current
 
@@ -348,9 +421,30 @@ apt key is the one thing it does not update.
 ```sh
 bin/setup                      # the locked tools in .venv and the pinned collections
 .venv/bin/yamllint . && .venv/bin/ansible-lint
-.venv/bin/molecule test        # on a disposable machine with Docker: it applies the role to itself
+.venv/bin/molecule test --all  # needs Docker: each host is a privileged container booted with systemd
 bin/dashboards                 # regenerates files/dashboards after editing it
 ```
+
+Each scenario runs check mode on a fresh host and on a converged one, and a second run that changes nothing. They
+test:
+
+- `default`, the center and its agent on Debian 13 with Docker: every service healthy; a token that only pushes, whose
+  `host` label is forced, and a wrong one refused; the agent's host, systemd, container, app, textfile and host state
+  metrics and its journal, Docker and heartbeat logs arriving; every rule loading; Watchdog, BackupFailed,
+  BackupMissed, InteractiveLogin, EndpointDown and a project's rule firing, and HostDown not; delivery to a webhook and
+  the dead-man URL; the uptime checks; every dashboard query; a project's dashboard in its folder; the data sources;
+  a dump of Grafana's and Alertmanager's data before a change; and a rotated token, admin password and dead-man URL
+  reaching vmauth, Grafana and Alertmanager.
+- `center-lite`, without logs and uptime checks: five healthy services; a token derived from the secret; no log
+  route, heartbeat, VictoriaLogs data source or uptime dashboard; the mail greeting; empty ports publishing nothing,
+  and an empty Grafana port without `monitoring_center_external_url` refused.
+- `center-tls`: Grafana and the ingest port over HTTPS from outside the host; a push stored under its agent's label;
+  vmauth scraped over TLS; Alertmanager at `/` under an external URL with a path; HostDown for a silent host; and a
+  new certificate reaching both services.
+- `agent-only`, on Ubuntu 24.04 with Docker and on Debian 12 and 13 without: pushes with the host's token; the host
+  state report; Alloy in the docker group only with Docker; the Docker heartbeat healthy, taking over the one of
+  before 1.5; turning Docker off removing it and its files, and a second run changing nothing; and removing the agent
+  removing its package, user, units and files, and a second removal changing nothing.
 
 ## License
 

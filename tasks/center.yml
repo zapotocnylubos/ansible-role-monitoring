@@ -6,10 +6,17 @@
       - monitoring_grafana_admin_password | length >= 12
       - _monitoring_bind_is_loopback | bool or _monitoring_center_tls | bool or monitoring_center_allow_plain_http | bool
       - not (_monitoring_email | bool) or (monitoring_smtp_host | length > 0 and monitoring_smtp_from | length > 0)
+      - _monitoring_ingest_port is match('^([1-9][0-9]{0,4})?$') and _monitoring_ingest_port | int <= 65535
+      - _monitoring_grafana_port is match('^([1-9][0-9]{0,4})?$') and _monitoring_grafana_port | int <= 65535
+      - >-
+        _monitoring_grafana_port | length > 0 or monitoring_center_external_url | length > 0
+        or 'GF_SERVER_ROOT_URL' in monitoring_grafana_environment
     fail_msg: >-
       With monitoring_center, monitoring_grafana_admin_password must have at least 12 characters; a non-loopback
       monitoring_center_bind_address needs monitoring_center_tls_cert and _key, or monitoring_center_allow_plain_http;
-      and monitoring_alert_email_to needs monitoring_smtp_host and monitoring_smtp_from.
+      monitoring_alert_email_to needs monitoring_smtp_host and monitoring_smtp_from; monitoring_center_ingest_port and
+      monitoring_center_grafana_port are ports (1-65535) or empty; and an empty monitoring_center_grafana_port needs
+      monitoring_center_external_url, the address Grafana is reached at, for the links in alerts.
     quiet: true
 
 # The messages name hosts, never tokens.

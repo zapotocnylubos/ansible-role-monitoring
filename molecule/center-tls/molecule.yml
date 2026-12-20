@@ -1,6 +1,10 @@
 ---
-# Runs the role against the machine Molecule runs on, which must be disposable
-# and have Docker with the Compose plugin: a CI runner, or a throwaway VM.
+# A Debian 13 host with Docker inside, a container booted with systemd, which runs the center alone with TLS, reached
+# from the controller over the test network. Docker inside a container needs real Docker underneath. bin/setup
+# installs the roles and collections into .ansible.
+dependency:
+  name: galaxy
+  enabled: false
 ansible:
   cfg:
     defaults:
@@ -13,17 +17,21 @@ ansible:
         - --diff
         - --inventory=${MOLECULE_SCENARIO_DIRECTORY}/inventory.yml
   playbooks:
+    create: ../default/create.yml
     prepare: prepare.yml
-    converge: converge.yml
+    converge: ../default/converge.yml
     verify: verify.yml
-    cleanup: cleanup.yml
+    destroy: ../default/destroy.yml
 
 scenario:
   name: center-tls
   test_sequence:
-    - syntax
+    - destroy
+    - create
     - prepare
+    - check
     - converge
     - idempotence
+    - check
     - verify
-    - cleanup
+    - destroy

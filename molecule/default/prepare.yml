@@ -1,21 +1,22 @@
 ---
+# Shared by the center's scenarios.
 - name: Prepare
-  hosts: all
+  hosts: hosts_under_test
   become: true
   gather_facts: false
   tasks:
-    - name: Copy the stub webhook receiver
-      ansible.builtin.copy:
-        src: ../agent-only/stub.py
-        dest: /usr/local/lib/monitoring-stub.py
-        owner: root
-        group: root
-        mode: "0644"
+    - name: Apply the docker role
+      ansible.builtin.include_role:
+        name: zapotocnylubos.docker
 
-    # On every address, so that Alertmanager's container reaches it through host-gateway.
+    # Beside the host on the test network, as a webhook receiver on the internet is: Alertmanager reaches it from inside
+    # the host's Docker.
     - name: Run the stub webhook receiver
+      when: molecule_stub is defined
+      delegate_to: localhost
+      become: false
       ansible.builtin.command: >-
-        systemd-run --unit=monitoring-webhook-stub --property=Restart=always
-        /usr/bin/python3 -I /usr/local/lib/monitoring-stub.py 18999 /var/tmp/monitoring-webhook.jsonl 0.0.0.0
-      args:
-        creates: /run/systemd/transient/monitoring-webhook-stub.service
+        docker run --detach --name {{ molecule_stub }} --network {{ molecule_network }} --ip {{ molecule_stub_ip }}
+        --volume {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/../agent-only/stub.py:/stub.py:ro
+        python:3.13-slim python3 -I /stub.py 18999 /tmp/webhook.jsonl 0.0.0.0
+      changed_when: true

@@ -1,14 +1,14 @@
 ---
 - name: Verify
-  hosts: instance
+  hosts: hosts_under_test
   become: true
   gather_facts: false
   vars:
     center_dir: /srv/monitoring
     in_center: docker compose --project-directory {{ center_dir }} exec -T victoriametrics wget -qO-
-    # The certificate names monitor.example.test; reach it on 127.0.0.1 under that name.
-    ca: /tmp/molecule-tls/ca.crt
-    curl: curl --silent --show-error --cacert /tmp/molecule-tls/ca.crt --resolve monitor.example.test:{port}:127.0.0.1
+    # From the controller, outside the host, at the host's address under the name the certificate holds.
+    curl: >-
+      curl --silent --show-error --cacert {{ molecule_tls }}/ca.crt --resolve monitor.example.test:{port}:{{ molecule_center_ip }}
   tasks:
     - name: List the center's containers
       ansible.builtin.command: docker compose --project-directory {{ center_dir }} ps --all --format json
@@ -25,10 +25,14 @@
         fail_msg: "{{ containers | items2dict(key_name='Service', value_name='Status') | to_json }}"
 
     - name: Grafana answers over HTTPS with the certificate
+      delegate_to: localhost
+      become: false
       ansible.builtin.command: "{{ curl | replace('{port}', '3000') }} --fail https://monitor.example.test:3000/api/health"
       changed_when: false
 
     - name: An agent's token pushes over HTTPS with the certificate
+      delegate_to: localhost
+      become: false
       ansible.builtin.command: >-
         {{ curl | replace('{port}', '8427') }} --fail --data-binary 'molecule_tls_probe 1'
         --header 'Authorization: Bearer molecule-remote-token-not-for-production-0123'
@@ -78,3 +82,47 @@
       retries: 40
       delay: 5
       changed_when: false
+
+# A new certificate reaches both services that serve it.
+- name: Verify a rotated certificate
+  hosts: hosts_under_test
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Apply the role again with the second certificate
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command: >-
+        ansible-playbook --inventory {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/inventory.yml
+        {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/../default/converge.yml
+        --limit {{ inventory_hostname }} --extra-vars molecule_tls_name=rotated
+      changed_when: true
+
+    - name: Read the certificate Grafana and the ingest port serve
+      delegate_to: localhost
+      become: false
+      ansible.builtin.shell: >-
+        set -o pipefail;
+        openssl s_client -connect {{ molecule_center_ip }}:{{ item }} -servername monitor.example.test </dev/null 2>/dev/null
+        | openssl x509 -noout -fingerprint -sha256
+      args:
+        executable: /bin/bash
+      loop:
+        - 3000
+        - 8427
+      register: verify_served
+      changed_when: false
+
+    - name: Read the second certificate's fingerprint
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command: openssl x509 -in {{ molecule_tls }}/rotated.crt -noout -fingerprint -sha256
+      register: verify_rotated
+      changed_when: false
+
+    - name: Both serve the second certificate
+      ansible.builtin.assert:
+        that:
+          - verify_served.results | map(attribute='stdout') | unique | list == [verify_rotated.stdout]
+        fail_msg: "{{ verify_served.results | map(attribute='stdout') | list }} != {{ verify_rotated.stdout }}"
+        quiet: true

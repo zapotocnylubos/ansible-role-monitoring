@@ -1,8 +1,13 @@
 ---
+# The center and the Docker heartbeat are deployed with compose_app, which uses community.docker. The tests install
+# Docker with the docker role.
 roles:
   - name: zapotocnylubos.compose_app
     src: git+https://github.com/zapotocnylubos/ansible-role-compose-app.git
     version: v1.0.0
+  - name: zapotocnylubos.docker
+    src: git+https://github.com/zapotocnylubos/ansible-role-docker.git
+    version: v1.0.1
 collections:
   - name: community.docker
     version: 5.4.2

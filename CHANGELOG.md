@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.0 (2026-12-20)
+
+- An agent's Docker heartbeat is deployed by compose_app, which takes over the running `monitoring-agent` stack in
+  `/var/lib/monitoring/heartbeat`: its container is recreated once, now with a health check. On agent hosts with
+  Docker this installs `python3-yaml` and `zstd` and adds `/etc/compose-app/monitoring-agent` and
+  `/var/backups/compose-app/monitoring-agent`, which turning the heartbeat off or removing the agent removes. The
+  center is not touched.
+- An empty `monitoring_center_ingest_port` or `monitoring_center_grafana_port` publishes nothing, for a proxy on the
+  center's network; an empty Grafana port needs `monitoring_center_external_url`.
+- Check mode works on a host the agent has not run on yet.
+
 ## 1.4.0 (2026-12-19)
 
 - The center greets the mail server with the domain of `monitoring_smtp_from`, or with the new

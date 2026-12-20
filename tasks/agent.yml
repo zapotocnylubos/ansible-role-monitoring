@@ -21,6 +21,11 @@
     path: /var/run/docker.sock
   register: monitoring_docker_socket
 
+- name: Look for Alloy
+  ansible.builtin.stat:
+    path: /usr/bin/alloy
+  register: monitoring_alloy_binary
+
 # deb822_repository needs it, in check mode too.
 - name: Install what managing apt repositories needs
   ansible.builtin.apt:
@@ -29,8 +34,10 @@
       - python3-debian
     state: present
 
-# The key ships with the role, so installing trusts nothing fetched at run time. It expires 2027-08-22.
+# The key ships with the role, so installing trusts nothing fetched at run time. It expires 2027-08-22. In check mode
+# before the first run, python3-debian, which the module needs, may not be there yet.
 - name: Add Grafana's apt repository
+  when: not _monitoring_alloy_missing | bool
   ansible.builtin.deb822_repository:
     name: grafana
     types: deb
@@ -54,6 +61,7 @@
     mode: "0644"
 
 - name: Install Alloy
+  when: not _monitoring_alloy_missing | bool
   ansible.builtin.apt:
     name: alloy={{ monitoring_alloy_version }}-*
     update_cache: true
@@ -140,6 +148,7 @@
   notify: Restart alloy
 
 - name: Run Alloy, now and at boot
+  when: not _monitoring_alloy_missing | bool
   ansible.builtin.systemd_service:
     name: alloy
     state: started
@@ -176,7 +185,9 @@
     - monitoring-heartbeat.timer
   register: monitoring_agent_units
 
+# In check mode, a unit not written yet cannot be started.
 - name: Run the host state report every 15 minutes
+  when: not (ansible_check_mode and monitoring_agent_units is changed)
   ansible.builtin.systemd_service:
     name: monitoring-host-state.timer
     state: started
@@ -184,6 +195,7 @@
     daemon_reload: "{{ monitoring_agent_units is changed }}"
 
 - name: Write a heartbeat to the journal every minute
+  when: not (ansible_check_mode and monitoring_agent_units is changed)
   ansible.builtin.systemd_service:
     name: monitoring-heartbeat.timer
     state: "{{ 'started' if _monitoring_agent_heartbeat | bool else 'stopped' }}"
@@ -199,9 +211,9 @@
 
 - name: Stop the Docker heartbeat where it is turned off
   when: not (_monitoring_agent_docker | bool and _monitoring_agent_heartbeat | bool)
-  ansible.builtin.command: docker compose --project-directory /var/lib/monitoring/heartbeat down --remove-orphans
+  ansible.builtin.command: docker compose --project-directory {{ _monitoring_heartbeat_dir }} down --remove-orphans
   args:
-    removes: /var/lib/monitoring/heartbeat/compose.yml
+    removes: "{{ _monitoring_heartbeat_dir }}/compose.yml"
   register: monitoring_heartbeat_down
   # With no compose file the command does not run, which `removes` reports as unchanged.
   changed_when: monitoring_heartbeat_down.rc == 0 and 'skipped, since' not in monitoring_heartbeat_down.stdout
@@ -209,38 +221,30 @@
 - name: Remove the stopped heartbeat's files
   when: not (_monitoring_agent_docker | bool and _monitoring_agent_heartbeat | bool)
   ansible.builtin.file:
-    path: /var/lib/monitoring/heartbeat
+    path: "{{ item }}"
     state: absent
+  loop: "{{ _monitoring_heartbeat_paths }}"
 
+# Resolved here: values handed to another role are evaluated there, where role_path would be its. Before 1.5 the role
+# ran the same project from the same directory itself; compose_app takes it over.
 - name: Run the Docker heartbeat
   when:
     - _monitoring_agent_docker | bool
     - _monitoring_agent_heartbeat | bool
   block:
-    - name: Create the heartbeat's directory
-      ansible.builtin.file:
-        path: /var/lib/monitoring/heartbeat
-        state: directory
-        owner: root
-        group: root
-        mode: "0755"
+    - name: Render what the heartbeat is deployed with
+      ansible.builtin.set_fact:
+        monitoring_heartbeat_stack:
+          name: "{{ _monitoring_heartbeat_project }}"
+          compose: "{{ role_path }}/templates/alloy/heartbeat-compose.yml.j2"
+          dir: "{{ _monitoring_heartbeat_dir }}"
 
-    - name: Write the heartbeat's compose file
-      ansible.builtin.template:
-        src: alloy/heartbeat-compose.yml.j2
-        dest: /var/lib/monitoring/heartbeat/compose.yml
-        owner: root
-        group: root
-        mode: "0644"
-      register: monitoring_heartbeat_compose_file
-
-    - name: Run the heartbeat container
-      when: not (ansible_check_mode and monitoring_heartbeat_compose_file is changed)
-      community.docker.docker_compose_v2:
-        project_src: /var/lib/monitoring/heartbeat
-        state: present
-        pull: missing
-        remove_orphans: true
+    - name: Deploy the heartbeat
+      ansible.builtin.include_role:
+        name: zapotocnylubos.compose_app
+        tasks_from: deploy
+      vars:
+        compose_app_stack: "{{ monitoring_heartbeat_stack }}"
 
 # A reload or restart that Alloy did not take leaves it on the old config or stopped; find out now, not at the next
 # outage.

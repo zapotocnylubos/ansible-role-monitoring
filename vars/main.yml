@@ -24,6 +24,10 @@ _monitoring_agents: >-
 # The fleet's labels as one regular expression, for rules that must ignore hosts no longer in the inventory.
 _monitoring_agent_labels_regex: "{{ _monitoring_agents | map(attribute='label') | map('regex_escape') | join('|') }}"
 
+# The published ports as strings, empty (or null) for none.
+_monitoring_ingest_port: "{{ '' if monitoring_center_ingest_port in ['', none] else monitoring_center_ingest_port | string }}"
+_monitoring_grafana_port: "{{ '' if monitoring_center_grafana_port in ['', none] else monitoring_center_grafana_port | string }}"
+
 _monitoring_bind_is_loopback: "{{ monitoring_center_bind_address in ['127.0.0.1', '::1', 'localhost'] }}"
 _monitoring_center_tls: "{{ (monitoring_center_tls_cert | length > 0) and (monitoring_center_tls_key | length > 0) }}"
 _monitoring_email: "{{ monitoring_alert_email_to | length > 0 }}"
@@ -66,7 +70,7 @@ _monitoring_vmauth_internal_scheme: "{{ _monitoring_grafana_scheme }}"
 _monitoring_external_url: >-
   {{ monitoring_center_external_url if monitoring_center_external_url | length > 0
      else monitoring_grafana_environment.GF_SERVER_ROOT_URL | default(
-       _monitoring_grafana_scheme ~ '://' ~ monitoring_center_bind_address ~ ':' ~ monitoring_center_grafana_port) }}
+       _monitoring_grafana_scheme ~ '://' ~ monitoring_center_bind_address ~ ':' ~ _monitoring_grafana_port) }}
 
 _monitoring_default_alert_names: "{{ (lookup('ansible.builtin.file', 'alerts.yml') | from_yaml).keys() | list }}"
 
@@ -115,6 +119,19 @@ _monitoring_agent_token: >-
 
 # The heartbeat only proves that logs arrive, so it runs only with them.
 _monitoring_agent_heartbeat: "{{ monitoring_agent_heartbeat | bool and monitoring_logs | bool }}"
+
+# The Docker heartbeat's stack, deployed by compose_app, and the directories that deploy makes for it (compose_app keeps
+# a stack's secrets and dumps under these paths).
+_monitoring_heartbeat_project: monitoring-agent
+_monitoring_heartbeat_dir: /var/lib/monitoring/heartbeat
+_monitoring_heartbeat_paths:
+  - "{{ _monitoring_heartbeat_dir }}"
+  - /etc/compose-app/{{ _monitoring_heartbeat_project }}
+  - /var/backups/compose-app/{{ _monitoring_heartbeat_project }}
+
+# Check mode on a host without Alloy yet: its package is not installed and its units are not written, so the tasks that
+# need them are skipped (set by the agent's tasks).
+_monitoring_alloy_missing: "{{ ansible_check_mode and not (monitoring_alloy_binary.stat.exists | default(false)) }}"
 
 # Labels on every series and log stream of this host. The center forces `host` anyway.
 _monitoring_alloy_labels: "{{ monitoring_labels | combine({'host': monitoring_host_label}) }}"

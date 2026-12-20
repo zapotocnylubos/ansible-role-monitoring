@@ -1,0 +1,24 @@
+---
+# Shared by every scenario: removes every container on the scenario's network, the hosts and their stubs, and the
+# network.
+- name: Destroy
+  hosts: hosts_under_test
+  gather_facts: false
+  tasks:
+    - name: Remove the containers and their volumes
+      delegate_to: localhost
+      run_once: true
+      ansible.builtin.shell: >-
+        set -o pipefail;
+        docker ps --all --quiet --filter network={{ molecule_network }} | xargs --no-run-if-empty docker rm --force --volumes
+      args:
+        executable: /bin/bash
+      changed_when: true
+      failed_when: false
+
+    - name: Remove the network
+      delegate_to: localhost
+      run_once: true
+      ansible.builtin.command: docker network rm {{ molecule_network }}
+      changed_when: true
+      failed_when: false

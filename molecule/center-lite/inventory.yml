@@ -1,20 +1,35 @@
 ---
-# The smallest center: no logs and no uptime checks, on the runner with its own agent. The token is derived from the
-# fleet's secret on both sides, never set.
+# The smallest center: no logs and no uptime checks, with its own agent. The token is derived from the fleet's secret on
+# both sides, never set.
 all:
-  hosts:
-    instance:
-      ansible_connection: local
-      monitoring_center: true
-      monitoring_agent: true
-      monitoring_logs: false
-      monitoring_uptime: false
-      monitoring_center_url: http://127.0.0.1:8427
-      monitoring_token_secret: molecule-secret-not-for-production-0123456789
-      monitoring_grafana_admin_password: molecule-password-not-for-production
-      # Email to a server that is not there: only the configuration is checked, nothing is sent.
-      monitoring_alert_email_to: alerts@example.com
-      monitoring_smtp_host: 127.0.0.1
-      monitoring_smtp_from: Monitoring <monitoring@example.com>
-      monitoring_center_evaluation_interval: 10s
-      monitoring_agent_scrape_interval: 10s
+  vars:
+    molecule_network: monitoring-test-center-lite
+    molecule_subnet: 10.89.100.0/24
+  children:
+    hosts_under_test:
+      vars:
+        # On the group, not on all: the implicit localhost that delegated tasks run on must stay local.
+        ansible_connection: community.docker.docker
+        ansible_host: "{{ container_name }}"
+        container_name: "{{ molecule_network }}-{{ inventory_hostname }}"
+        # Docker Hub limits anonymous pulls per address, which shared runners exhaust; Google mirrors it without a limit.
+        docker_daemon:
+          registry-mirrors:
+            - https://mirror.gcr.io
+      hosts:
+        instance:
+          container_ip: 10.89.100.10
+          molecule_image: debian:13
+          monitoring_center: true
+          monitoring_agent: true
+          monitoring_logs: false
+          monitoring_uptime: false
+          monitoring_center_url: http://127.0.0.1:8427
+          monitoring_token_secret: molecule-secret-not-for-production-0123456789
+          monitoring_grafana_admin_password: molecule-password-not-for-production
+          # Email to a server that is not there: only the configuration is checked, nothing is sent.
+          monitoring_alert_email_to: alerts@example.com
+          monitoring_smtp_host: 127.0.0.1
+          monitoring_smtp_from: Monitoring <monitoring@example.com>
+          monitoring_center_evaluation_interval: 10s
+          monitoring_agent_scrape_interval: 10s

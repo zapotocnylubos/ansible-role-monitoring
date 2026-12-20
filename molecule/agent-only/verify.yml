@@ -1,6 +1,6 @@
 ---
 - name: Verify
-  hosts: all
+  hosts: hosts_under_test
   become: true
   gather_facts: false
   vars:
@@ -33,20 +33,188 @@
           - pushes | map(attribute='auth') | unique | list == ['Bearer ' ~ monitoring_agent_token]
         fail_msg: "{{ pushes | map(attribute='path') | unique | list }}"
 
-    - name: Alloy is not in the docker group on a host where it does not collect from Docker
-      ansible.builtin.command: id -nG alloy
-      register: verify_alloy_groups
-      changed_when: false
-      failed_when: "'docker' in verify_alloy_groups.stdout.split()"
-
     - name: The host state report was written
       ansible.builtin.stat:
         path: /var/lib/monitoring/textfile/host-state.prom
       register: verify_host_state
       failed_when: not verify_host_state.stat.exists
 
-    - name: No heartbeat container runs where Docker is not collected
-      ansible.builtin.command: docker ps --all --quiet --filter label=com.docker.compose.project=monitoring-agent
-      register: verify_heartbeat_container
+    - name: Read Alloy's groups
+      ansible.builtin.command: id -nG alloy
+      register: verify_alloy_groups
       changed_when: false
-      failed_when: verify_heartbeat_container.stdout | length > 0
+
+    - name: Alloy is in the docker group only where it collects from Docker
+      ansible.builtin.assert:
+        that:
+          - ('docker' in verify_alloy_groups.stdout.split()) == molecule_docker
+        fail_msg: "{{ verify_alloy_groups.stdout }}"
+        quiet: true
+
+    - name: List the heartbeat's containers
+      when: molecule_docker
+      ansible.builtin.command: >-
+        docker ps --all --filter label=com.docker.compose.project=monitoring-agent
+        --format '{{ '{{' }}.Names{{ '}}' }} {{ '{{' }}.Status{{ '}}' }}'
+      register: verify_heartbeat
+      until: verify_heartbeat.stdout is search('\\(healthy\\)')
+      retries: 15
+      delay: 2
+      changed_when: false
+
+    # prepare ran it as 1.4 did, from the same directory: compose_app took the project over, with a health check.
+    - name: One heartbeat runs where Docker is collected, healthy, the one of before replaced
+      when: molecule_docker
+      ansible.builtin.assert:
+        that:
+          - verify_heartbeat.stdout_lines | length == 1
+          - verify_heartbeat.stdout is search('\\(healthy\\)')
+        fail_msg: "{{ verify_heartbeat.stdout }}"
+        quiet: true
+
+    - name: Look for the heartbeat's files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /var/lib/monitoring/heartbeat/compose.yml
+        - /etc/compose-app/monitoring-agent
+      register: verify_heartbeat_files
+
+    - name: They exist only where Docker is collected
+      ansible.builtin.assert:
+        that:
+          - verify_heartbeat_files.results | map(attribute='stat.exists') | unique | list == [molecule_docker]
+        quiet: true
+
+# Turning Docker off stops the heartbeat and removes what compose_app made for it.
+- name: Verify the heartbeat turned off
+  hosts: noble
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Apply the role without Docker
+      ansible.builtin.include_role:
+        name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"
+      vars:
+        monitoring_agent_docker: false
+
+    - name: No heartbeat container is left
+      ansible.builtin.command: docker ps --all --quiet --filter label=com.docker.compose.project=monitoring-agent
+      register: verify_off_container
+      changed_when: false
+      failed_when: verify_off_container.stdout | length > 0
+
+    - name: Look for the heartbeat's files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /var/lib/monitoring/heartbeat
+        - /etc/compose-app/monitoring-agent
+        - /var/backups/compose-app/monitoring-agent
+      register: verify_off_files
+      failed_when: verify_off_files.stat.exists
+
+    - name: Read Alloy's groups
+      ansible.builtin.command: id -nG alloy
+      register: verify_off_groups
+      changed_when: false
+      failed_when: "'docker' in verify_off_groups.stdout.split()"
+
+    - name: Apply the role without Docker a second time
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command: >-
+        ansible-playbook --inventory {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/inventory.yml
+        {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/../default/converge.yml
+        --limit {{ inventory_hostname }} --extra-vars monitoring_agent_docker=false
+      register: verify_off_again
+      changed_when: false
+
+    - name: The second run changed nothing
+      ansible.builtin.assert:
+        that:
+          - verify_off_again.stdout is search(inventory_hostname ~ '\\s+:\\s+ok=\\d+\\s+changed=0\\s')
+        fail_msg: "{{ verify_off_again.stdout_lines[-6:] }}"
+        quiet: true
+
+    - name: Apply the role with Docker again
+      ansible.builtin.include_role:
+        name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"
+
+    - name: The heartbeat runs again
+      ansible.builtin.command: >-
+        docker ps --quiet --filter label=com.docker.compose.project=monitoring-agent --filter health=healthy
+      register: verify_on_container
+      changed_when: false
+      failed_when: verify_on_container.stdout_lines | length != 1
+
+# Removing the agent leaves nothing of it behind, and removing it again does not fail.
+- name: Verify the removal
+  hosts: hosts_under_test
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Apply the role with the agent removed
+      ansible.builtin.include_role:
+        name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"
+      vars:
+        monitoring_agent: false
+        monitoring_agent_remove: true
+
+    - name: Alloy is not installed
+      ansible.builtin.command: dpkg-query --show --showformat='${db:Status-Status}' alloy
+      register: removed_alloy
+      changed_when: false
+      failed_when: removed_alloy.stdout == 'installed'
+
+    - name: Alloy's user is gone
+      ansible.builtin.command: getent passwd alloy
+      register: removed_user
+      changed_when: false
+      failed_when: removed_user.rc == 0
+
+    - name: No unit of the agent is left  # noqa: command-instead-of-module - the module cannot list unit files
+      ansible.builtin.command: systemctl list-unit-files alloy.service monitoring-heartbeat.timer monitoring-host-state.timer --no-legend
+      register: removed_units
+      changed_when: false
+      failed_when: removed_units.stdout | trim | length > 0
+
+    - name: No file of the agent is left
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/alloy
+        - /var/lib/alloy
+        - /etc/apt/preferences.d/alloy
+        - /etc/apt/sources.list.d/grafana.sources
+        - /usr/local/libexec/monitoring
+        - /var/lib/monitoring/textfile/host-state.prom
+        - /var/lib/monitoring/heartbeat
+        - /etc/compose-app/monitoring-agent
+        - /var/backups/compose-app/monitoring-agent
+      register: removed_files
+      failed_when: removed_files.stat.exists
+
+    - name: No heartbeat container is left
+      when: molecule_docker
+      ansible.builtin.command: docker ps --all --quiet --filter label=com.docker.compose.project=monitoring-agent
+      register: removed_heartbeat
+      changed_when: false
+      failed_when: removed_heartbeat.stdout | length > 0
+
+    - name: Apply the removal a second time
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command: >-
+        ansible-playbook --inventory {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/inventory.yml
+        {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/../default/converge.yml
+        --limit {{ inventory_hostname }} --extra-vars '{"monitoring_agent": false, "monitoring_agent_remove": true}'
+      register: removed_again
+      changed_when: false
+
+    - name: The second removal changed nothing
+      ansible.builtin.assert:
+        that:
+          - removed_again.stdout is search(inventory_hostname ~ '\\s+:\\s+ok=\\d+\\s+changed=0\\s')
+        fail_msg: "{{ removed_again.stdout_lines[-6:] }}"
+        quiet: true

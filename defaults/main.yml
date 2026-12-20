@@ -64,6 +64,8 @@ monitoring_center_agents_group: all
 
 # Published ports. Docker publishes past a host firewall, so the default is loopback;
 # reach the center on a trusted LAN, with TLS, or through your own proxy or VPN. See the README.
+# An empty port is not published, for a proxy that reaches the service over the stack's network; an empty
+# monitoring_center_grafana_port needs monitoring_center_external_url.
 monitoring_center_bind_address: 127.0.0.1
 monitoring_center_ingest_port: 8427
 monitoring_center_grafana_port: 3000

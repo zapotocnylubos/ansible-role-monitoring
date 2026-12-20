@@ -33,7 +33,6 @@ jobs:
         scenario:
           - default
           - agent-only
-          - agent-debian
           - center-tls
           - center-lite
     steps:
@@ -48,11 +47,16 @@ jobs:
         run: |
           echo '{"registry-mirrors": ["https://mirror.gcr.io"]}' | sudo tee /etc/docker/daemon.json
           sudo systemctl restart docker
+      # The hosts stay after a failure, for their logs: the runner is thrown away anyway.
       - name: Run Molecule
-        run: molecule test --scenario-name ${{ matrix.scenario }}
-      - name: Show the stack's logs
+        run: molecule test --scenario-name ${{ matrix.scenario }} --destroy never
+      - name: Show the hosts' logs
         if: failure()
-        run: sudo docker compose --project-directory /srv/monitoring logs --no-color
-      - name: Show the agent's log
-        if: failure()
-        run: sudo journalctl -u alloy --no-pager -n 300
+        run: |
+          for host in $(docker ps --all --filter label=monitoring-test-host --format '{{.Names}}'); do
+            echo "::group::$host"
+            docker exec "$host" sh -c 'docker compose --project-name monitoring logs --no-color --tail 200;
+              docker compose --project-name monitoring-agent logs --no-color --tail 50;
+              journalctl --no-pager -u alloy -n 200' || true
+            echo "::endgroup::"
+          done

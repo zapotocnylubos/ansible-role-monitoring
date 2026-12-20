@@ -81,11 +81,13 @@ argument_specs:
         type: str
         description: The address the center's ports are published on.
       monitoring_center_ingest_port:
-        type: int
-        description: The ingest port agents push to.
+        type: raw
+        description: The ingest port agents push to; empty (or null) publishes none, for a proxy that reaches vmauth over the network.
       monitoring_center_grafana_port:
-        type: int
-        description: Grafana's port.
+        type: raw
+        description:
+          - Grafana's port; empty (or null) publishes none, for a proxy that reaches Grafana over the network. Then
+            monitoring_center_external_url is required.
       monitoring_center_allow_plain_http:
         type: bool
         description: Allow a non-loopback bind address without TLS.

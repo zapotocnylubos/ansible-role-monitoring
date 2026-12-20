@@ -1,11 +1,35 @@
 ---
-# The agent alone, without Docker, pushing to a stub ingest endpoint on the runner.
+# The agent alone, pushing to a stub ingest endpoint inside its host: on Ubuntu 24.04 with Docker, which it collects
+# from, and on Debian 12 and 13 without.
 all:
-  hosts:
-    instance:
-      ansible_connection: local
-      monitoring_agent: true
-      monitoring_agent_docker: false
-      monitoring_center_url: http://127.0.0.1:18427
-      monitoring_agent_token: molecule-token-not-for-production-0123456789
-      monitoring_agent_scrape_interval: 10s
+  vars:
+    molecule_network: monitoring-test-agent-only
+    molecule_subnet: 10.89.99.0/24
+  children:
+    hosts_under_test:
+      vars:
+        # On the group, not on all: the implicit localhost that delegated tasks run on must stay local.
+        ansible_connection: community.docker.docker
+        ansible_host: "{{ container_name }}"
+        container_name: "{{ molecule_network }}-{{ inventory_hostname }}"
+        # Docker Hub limits anonymous pulls per address, which shared runners exhaust; Google mirrors it without a limit.
+        docker_daemon:
+          registry-mirrors:
+            - https://mirror.gcr.io
+        monitoring_agent: true
+        monitoring_center_url: http://127.0.0.1:18427
+        monitoring_agent_token: molecule-token-not-for-production-0123456789
+        monitoring_agent_scrape_interval: 10s
+      hosts:
+        noble:
+          container_ip: 10.89.99.24
+          molecule_image: ubuntu:24.04
+          molecule_docker: true
+        bookworm:
+          container_ip: 10.89.99.12
+          molecule_image: debian:12
+          molecule_docker: false
+        trixie:
+          container_ip: 10.89.99.13
+          molecule_image: debian:13
+          molecule_docker: false
