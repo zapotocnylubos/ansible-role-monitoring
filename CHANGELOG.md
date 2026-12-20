@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.6.0 (2026-12-20)
+
+- Alerts in Grafana: a data source for Alertmanager shows the firing alerts under Alerting, where silences are made
+  and lifted, and VictoriaMetrics hands rule requests on to vmalert, so Grafana lists its rules with their state.
+- An alert's link, in its mail or message, opens Grafana's Explore with its query from an hour before it became
+  active; it led to vmalert's own page, which Grafana does not serve, and answered 404. A trailing slash of the
+  external URL is left out of the links.
+- The upgrade recreates VictoriaMetrics, vmalert and Grafana once, and Alertmanager too where the external URL ends in
+  a slash: for seconds no rule is evaluated, Grafana is away and agents hold their pushes, which they send on;
+  silences and data are kept.
+
 ## 1.5.1 (2026-12-20)
 
 - The Docker heartbeat's memory limit is 32 MB instead of 8 MB: its health check, which starts inside the limit, was

@@ -83,6 +83,16 @@
       delay: 5
       changed_when: false
 
+    - name: The alert's link keeps the external URL's path
+      vars:
+        source: >-
+          {{ (verify_alerts.stdout | from_json | selectattr('labels.alertname', 'equalto', 'HostDown') | first).generatorURL }}
+      ansible.builtin.assert:
+        that:
+          - source is match('https://monitor\\.example\\.test/grafana/explore\\?schemaVersion=1&panes=')
+        fail_msg: "{{ source }}"
+        quiet: true
+
 # A new certificate reaches both services that serve it.
 - name: Verify a rotated certificate
   hosts: hosts_under_test

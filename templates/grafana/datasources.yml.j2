@@ -9,6 +9,16 @@ datasources:
     url: http://victoriametrics:8428
     isDefault: true
     editable: false
+  # Firing alerts and silences, in Grafana's Alerting.
+  - name: Alertmanager
+    uid: alertmanager
+    type: alertmanager
+    access: proxy
+    url: http://alertmanager:9093
+    editable: false
+    jsonData:
+      implementation: prometheus
+      handleGrafanaManagedAlerts: false
 {% if monitoring_logs %}
   - name: VictoriaLogs
     uid: victorialogs

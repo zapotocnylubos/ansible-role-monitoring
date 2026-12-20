@@ -67,10 +67,12 @@ _monitoring_ingest_routes: "{{ [_monitoring_ingest_route_metrics] + ([_monitorin
 _monitoring_grafana_scheme: "{{ 'https' if _monitoring_center_tls | bool else 'http' }}"
 # vmauth's -tls covers its internal port too, so with TLS every check of it speaks https.
 _monitoring_vmauth_internal_scheme: "{{ _monitoring_grafana_scheme }}"
+# Without a trailing slash: vmalert joins its links to it with one.
 _monitoring_external_url: >-
-  {{ monitoring_center_external_url if monitoring_center_external_url | length > 0
-     else monitoring_grafana_environment.GF_SERVER_ROOT_URL | default(
-       _monitoring_grafana_scheme ~ '://' ~ monitoring_center_bind_address ~ ':' ~ _monitoring_grafana_port) }}
+  {{ (monitoring_center_external_url if monitoring_center_external_url | length > 0
+      else monitoring_grafana_environment.GF_SERVER_ROOT_URL | default(
+        _monitoring_grafana_scheme ~ '://' ~ monitoring_center_bind_address ~ ':' ~ _monitoring_grafana_port))
+     | regex_replace('/+$', '') }}
 
 _monitoring_default_alert_names: "{{ (lookup('ansible.builtin.file', 'alerts.yml') | from_yaml).keys() | list }}"
 

@@ -118,7 +118,7 @@
         force_basic_auth: true
         return_content: true
       register: verify_datasources
-      failed_when: verify_datasources.json | map(attribute='uid') | list != ['victoriametrics']
+      failed_when: verify_datasources.json | map(attribute='uid') | sort != ['alertmanager', 'victoriametrics']
 
     - name: The uptime dashboard is left out, and the host dashboard has no logs panel
       ansible.builtin.uri:

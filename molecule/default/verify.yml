@@ -192,6 +192,44 @@
       delay: 5
       failed_when: "'HostDown' in verify_alerts.json | map(attribute='labels.alertname')"
 
+    - name: An alert links to Grafana's Explore with its expression, from an hour before it became active
+      vars:
+        source: "{{ (verify_alerts.json | selectattr('labels.alertname', 'equalto', 'Watchdog') | first).generatorURL }}"
+        pane: "{{ (source | regex_replace('^.*&panes=', '') | urldecode | from_json).alr }}"
+      ansible.builtin.assert:
+        that:
+          - source is match('https?://[^/]+/explore\\?schemaVersion=1&panes=%7B')
+          - pane.datasource == 'victoriametrics'
+          - pane.queries[0].expr == 'vector(1)'
+          - pane.queries[0].datasource.uid == 'victoriametrics'
+          - pane.range.from is match('^[0-9]+$')
+          - pane.range.to == 'now'
+        fail_msg: "{{ source }}"
+        quiet: true
+
+    # The Alerting page lists data-source-managed rules through this route.
+    - name: Grafana's Alerting lists vmalert's rules
+      ansible.builtin.uri:
+        url: "{{ grafana }}/api/prometheus/victoriametrics/api/v1/rules"
+        url_username: admin
+        url_password: "{{ monitoring_grafana_admin_password }}"
+        force_basic_auth: true
+        return_content: true
+      register: verify_grafana_rules
+      failed_when: >-
+        'Watchdog' not in verify_grafana_rules.json.data.groups | map(attribute='rules') | flatten | map(attribute='name')
+
+    # Its health check runs in the browser, so the test asks Alertmanager through Grafana's proxy instead.
+    - name: Grafana reaches Alertmanager, with the Watchdog firing
+      ansible.builtin.uri:
+        url: "{{ grafana }}/api/datasources/proxy/uid/alertmanager/api/v2/alerts?active=true"
+        url_username: admin
+        url_password: "{{ monitoring_grafana_admin_password }}"
+        force_basic_auth: true
+        return_content: true
+      register: verify_grafana_alerts
+      failed_when: "'Watchdog' not in verify_grafana_alerts.json | map(attribute='labels.alertname')"
+
     - name: Alertmanager delivered the Watchdog to the dead-man URL, and the backup alerts to the webhook
       delegate_to: localhost
       become: false
