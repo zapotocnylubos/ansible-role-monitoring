@@ -30,10 +30,11 @@ services:
       retries: 2
       start_period: 10s
       start_interval: 1s
+    # The health check's process starts through runc inside this limit, which takes about 15 MB by itself.
     deploy:
       resources:
         limits:
-          memory: 8m
+          memory: 32m
     logging:
       driver: json-file
       options:

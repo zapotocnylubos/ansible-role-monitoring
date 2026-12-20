@@ -45,7 +45,7 @@ writing a rule. From one server to a fleet: the defaults fit a small setup, and 
 roles:
   - name: zapotocnylubos.monitoring
     src: git+https://github.com/zapotocnylubos/ansible-role-monitoring.git
-    version: v1.5.0
+    version: v1.5.1
   # The center and the Docker heartbeat are deployed with it.
   - name: zapotocnylubos.compose_app
     src: git+https://github.com/zapotocnylubos/ansible-role-compose-app.git

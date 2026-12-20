@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.1 (2026-12-20)
+
+- The Docker heartbeat's memory limit is 32 MB instead of 8 MB: its health check, which starts inside the limit, was
+  killed for lack of memory about every other time, and OomKill fired on every host with Docker. The upgrade
+  recreates the heartbeat container once.
+
 ## 1.5.0 (2026-12-20)
 
 - An agent's Docker heartbeat is deployed by compose_app, which takes over the running `monitoring-agent` stack in

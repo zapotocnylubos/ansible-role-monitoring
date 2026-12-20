@@ -72,6 +72,26 @@
         fail_msg: "{{ verify_heartbeat.stdout }}"
         quiet: true
 
+    # Docker keeps the last five; within its start period the check runs every second.
+    - name: Read the heartbeat's last health checks
+      when: molecule_docker
+      ansible.builtin.command: >-
+        docker inspect monitoring-agent-heartbeat-1
+        --format '{{ '{{' }}range .State.Health.Log{{ '}}' }}{{ '{{' }}.ExitCode{{ '}}' }} {{ '{{' }}end{{ '}}' }}'
+      register: verify_heartbeat_checks
+      until: verify_heartbeat_checks.stdout.split() | length == 5
+      retries: 30
+      delay: 2
+      changed_when: false
+
+    - name: Every one of them passed, none killed for its memory
+      when: molecule_docker
+      ansible.builtin.assert:
+        that:
+          - verify_heartbeat_checks.stdout.split() | unique == ['0']
+        fail_msg: "Exit codes of the last health checks: {{ verify_heartbeat_checks.stdout }}"
+        quiet: true
+
     - name: Look for the heartbeat's files
       ansible.builtin.stat:
         path: "{{ item }}"
