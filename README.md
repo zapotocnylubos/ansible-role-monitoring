@@ -49,7 +49,7 @@ writing a rule. From one server to a fleet: the defaults fit a small setup, and 
 roles:
   - name: zapotocnylubos.monitoring
     src: git+https://github.com/zapotocnylubos/ansible-role-monitoring.git
-    version: v1.7.0
+    version: v1.7.1
   # The center and the Docker heartbeat are deployed with it.
   - name: zapotocnylubos.compose_app
     src: git+https://github.com/zapotocnylubos/ansible-role-compose-app.git
@@ -311,6 +311,8 @@ monitoring_center_alert_overrides:
     threshold: 90
   NetworkAnomaly:
     enabled: false
+  CertificateExpiring:
+    threshold: 21d
 ```
 
 **Your own rules and dashboards.** Rule files are in vmalert's (Prometheus') format. A dashboard goes in the Projects
@@ -417,11 +419,13 @@ A host that is down mutes its other alerts. Thresholds and durations are in [`fi
   8428, 9428, 8880, 9093 and 8080.
 - **Check mode** works on a host the agent has not run on yet, given `python3-apt`, which Ansible's apt module needs
   for it; it skips what needs Alloy installed.
-- **The center is deployed by [`zapotocnylubos.compose_app`](https://github.com/zapotocnylubos/ansible-role-compose-app)**,
-  like every other stack on the host. Its secrets are in `/etc/compose-app/monitoring/`, readable by root only. Before
-  every change it dumps Grafana's settings and Alertmanager's silences to `/var/backups/compose-app/monitoring/`,
-  keeping the newest three. A full backup is still stopping the center and copying `/srv/monitoring/data`, where they
-  live. An agent's Docker heartbeat is its stack too, `monitoring-agent` in `/var/lib/monitoring/heartbeat`.
+- **The center is deployed by
+  [`zapotocnylubos.compose_app`](https://github.com/zapotocnylubos/ansible-role-compose-app)**, like every other stack
+  on the host. Its secrets are in `/etc/compose-app/monitoring/`, readable by root only. Before every change it dumps
+  Grafana's settings and Alertmanager's silences to `/var/backups/compose-app/monitoring/`, keeping the newest three.
+  Both stop for the dump, some 10 to 30 seconds, and those that ran start again; see [Upgrading and rolling
+  back](#upgrading-and-rolling-back). A full backup is still stopping the center and copying `/srv/monitoring/data`,
+  where they live. An agent's Docker heartbeat is its stack too, `monitoring-agent` in `/var/lib/monitoring/heartbeat`.
 
 ## Keeping it current
 
@@ -429,6 +433,39 @@ Every version is pinned in [`defaults/main.yml`](defaults/main.yml). [Renovate](
 (`renovate.json`) proposes each update as a pull request, Alloy's from Grafana's apt repository, which lags GitHub's
 releases, and CI tests it before you merge. Install the Renovate GitHub app on the repository to turn it on. The
 apt key is the one thing it does not update.
+
+## Upgrading and rolling back
+
+An upgrade is a new `version:` in `requirements.yml`, installed and applied to the center and the agents; the
+CHANGELOG says what each release does to a running host. The way back is the same with the previous version: the
+images and Alloy's package it pins are installed again.
+
+Before it changes a running center, the role dumps Grafana's settings, dashboards made in it and users included, and
+Alertmanager's silences. When the new version changed that data, as a Grafana upgrade may, the way back is the dump
+the upgrade's first run took. Copy it aside right away: only the newest three are kept, and every later change of the
+center takes another. The dumps are root's, named by the UTC time they were taken, so the one wanted is the first named
+after the upgrade's first run started:
+
+```sh
+sudo ls -l /var/backups/compose-app/monitoring/
+started=20261218T120000         # when the upgrade's first run started, UTC
+dump=$(sudo ls -1 /var/backups/compose-app/monitoring/ | awk -v t="$started" '$0 >= t' | head -1)
+sudo cp "/var/backups/compose-app/monitoring/$dump" /root/monitoring-before-upgrade.zst
+```
+
+It is surely the upgrade's first only while a dump named before `started` is still listed. Restore it with Grafana
+and Alertmanager stopped, replacing their data:
+
+```sh
+sudo docker compose --project-directory /srv/monitoring stop grafana alertmanager
+sudo zstd -dc /root/monitoring-before-upgrade.zst \
+  | sudo tar -C /srv/monitoring/data -x --numeric-owner --recursive-unlink
+```
+
+Then put the previous version back and apply: the center starts them on the old images, so the new Grafana never runs
+on the old data. To restore the dump without a rollback, start them instead:
+`sudo docker compose --project-directory /srv/monitoring start`. The metrics and logs are not in the dump; a version
+that changes how they are stored says so in the CHANGELOG.
 
 ## Development
 
@@ -445,24 +482,34 @@ test:
 
 - `default`, the center and its agent on Debian 13 with Docker: every service healthy; a token that only pushes, whose
   `host` label is forced, and a wrong one refused; the agent's host, systemd, container, app, textfile and host state
-  metrics and its journal, Docker and heartbeat logs arriving; every rule loading; Watchdog, BackupFailed,
-  BackupMissed, InteractiveLogin, EndpointDown and a project's rule firing, and HostDown not; delivery to a webhook and
-  the dead-man URL; an alert's link opening Grafana's Explore with its expression; an alert's mail, taken by a mail
-  server in the clear, every link of which Grafana answers, each one its alert groups with Alertmanager selected or
-  Explore; the rules listed in Grafana; the uptime checks; every dashboard query; a project's dashboard in its folder;
-  the data sources, Alertmanager's too; a dump of Grafana's and Alertmanager's data before a change; and a rotated
-  token, admin password and dead-man URL reaching vmauth, Grafana and Alertmanager.
+  metrics and its journal, Docker and heartbeat logs arriving; every rule loading; Watchdog, BackupFailed, BackupMissed,
+  InteractiveLogin, EndpointDown and a project's rule firing, and HostDown not; delivery to a webhook and the dead-man
+  URL; an alert's link opening Grafana's Explore with its expression, whose query brings data back through Grafana; an
+  alert's mail, taken by a mail server in the clear, every link of which Grafana answers, each one its alert groups with
+  Alertmanager selected or Explore, whose query shows the failed backup; the rules listed in Grafana; the uptime checks;
+  every dashboard query; a project's dashboard in its folder; the data sources, Alertmanager's too; past the absence
+  window, the Watchdog pinging the dead-man URL every minute, every journal heartbeat labelled with its unit, sixty more
+  in a row too, and both heartbeats arriving without HeartbeatMissing, DockerHeartbeatMissing or HostDown, then the
+  journal's heartbeat stopped firing HeartbeatMissing alone, and resolving it when it runs again; a dump of Grafana's
+  and Alertmanager's data before a change, every service running after it, the README's rollback restoring a Grafana
+  setting and a silence from it, its dump leaving the stopped Grafana stopped until the apply starts it; a failed dump
+  starting again the services that ran; and a rotated token, admin password and dead-man URL reaching vmauth, Grafana
+  and Alertmanager.
 - `center-lite`, without logs and uptime checks: five healthy services; a token derived from the secret; no log
   route, heartbeat or uptime dashboard, and only the VictoriaMetrics and Alertmanager data sources; the mail
   greeting and STARTTLS required; a mail login without STARTTLS refused; empty ports publishing nothing, and an empty
   Grafana port without `monitoring_center_external_url` refused.
 - `center-tls`: Grafana and the ingest port over HTTPS from outside the host; a push stored under its agent's label;
-  vmauth scraped over TLS; Alertmanager at `/` under an external URL with a path, and an alert's link keeping that
-  path without its trailing slash; HostDown for a silent host; and a new certificate reaching both services.
-- `agent-only`, on Ubuntu 24.04 with Docker and on Debian 12 and 13 without: pushes with the host's token; the host
-  state report; Alloy in the docker group only with Docker; the Docker heartbeat healthy, taking over the one of
-  before 1.5, its last health checks all passing within its memory limit; turning Docker off removing it and its files, and a second run changing nothing; and removing the agent
-  removing its package, user, units and files, and a second removal changing nothing.
+  vmauth scraped over TLS; Gatus reporting the certificate's expiry of both HTTPS checks, and CertificateExpiring firing
+  for both with its threshold retuned above the certificate's lifetime; Alertmanager at `/` under an external URL with a
+  path, and an alert's link keeping that path without its trailing slash; HostDown for a silent host; and a new
+  certificate reaching both services.
+- `agent-only`, on Ubuntu 24.04 with Docker and on Debian 12 and 13 without: pushes with the host's token; every journal
+  heartbeat labelled with its unit, sixty in a row too; the host state report, its timer active with its next run set
+  and its last run passed; Alloy in the docker group only with Docker; the Docker heartbeat healthy, taking over the one
+  of before 1.5, its last health checks all passing within its memory limit; turning Docker off removing it and its
+  files, and a second run changing nothing; and removing the agent removing its package, user, units and files, and a
+  second removal changing nothing.
 
 ## License
 

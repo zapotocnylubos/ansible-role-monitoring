@@ -4,7 +4,7 @@
 all:
   vars:
     molecule_network: monitoring-test-agent-only
-    molecule_subnet: 10.89.99.0/24
+    molecule_subnet: 10.89.103.0/24
   children:
     hosts_under_test:
       vars:
@@ -22,14 +22,14 @@ all:
         monitoring_agent_scrape_interval: 10s
       hosts:
         noble:
-          container_ip: 10.89.99.24
+          container_ip: 10.89.103.24
           molecule_image: ubuntu:24.04
           molecule_docker: true
         bookworm:
-          container_ip: 10.89.99.12
+          container_ip: 10.89.103.12
           molecule_image: debian:12
           molecule_docker: false
         trixie:
-          container_ip: 10.89.99.13
+          container_ip: 10.89.103.13
           molecule_image: debian:13
           molecule_docker: false

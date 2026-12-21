@@ -4,6 +4,12 @@ Description=Write a heartbeat line to the journal for the monitoring agent
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/logger --tag monitoring-heartbeat --priority user.notice heartbeat
+# On the unit's own output, which the journal labels with the unit every time: a line sent through logger, which exits
+# at once, was stored about one time in fifteen to twenty before the journal read which unit it came from, and the
+# center's count by unit missed it.
+ExecStart=/bin/echo heartbeat
+StandardOutput=journal
+SyslogIdentifier=monitoring-heartbeat
+SyslogLevel=notice
 # Keeps systemd's own start and stop lines for this unit out of the journal, and the heartbeat in.
 LogLevelMax=notice

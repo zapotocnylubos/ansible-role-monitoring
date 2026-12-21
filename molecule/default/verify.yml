@@ -207,6 +207,38 @@
         fail_msg: "{{ source }}"
         quiet: true
 
+    # As Explore runs it: the pane's query on its data source, over its range.
+    - name: The pane's query brings data back through Grafana
+      vars:
+        source: "{{ (verify_alerts.json | selectattr('labels.alertname', 'equalto', 'Watchdog') | first).generatorURL }}"
+        pane: "{{ (source | regex_replace('^.*&panes=', '') | urldecode | from_json).alr }}"
+      ansible.builtin.uri:
+        url: "{{ grafana }}/api/ds/query"
+        method: POST
+        url_username: admin
+        url_password: "{{ monitoring_grafana_admin_password }}"
+        force_basic_auth: true
+        body_format: json
+        body:
+          queries: "{{ pane.queries }}"
+          from: "{{ pane.range.from }}"
+          to: "{{ pane.range.to }}"
+        return_content: true
+      register: verify_explore_query
+      # VictoriaMetrics shows a point to queries only some 30 seconds after it arrived (-search.latencyOffset).
+      until: >-
+        not (verify_explore_query.status != 200
+          or verify_explore_query.json.results.A.error is defined
+          or verify_explore_query.json.results.A.frames | default([]) | map(attribute='data.values') | map('last')
+             | flatten | length == 0)
+      retries: 12
+      delay: 5
+      failed_when: >-
+        verify_explore_query.status != 200
+        or verify_explore_query.json.results.A.error is defined
+        or verify_explore_query.json.results.A.frames | default([]) | map(attribute='data.values') | map('last')
+           | flatten | length == 0
+
     # The Alerting page lists data-source-managed rules through this route.
     - name: Grafana's Alerting lists vmalert's rules
       ansible.builtin.uri:
@@ -300,6 +332,39 @@
         fail_msg: "{{ source }}"
         quiet: true
 
+    - name: Its query shows the failed backup through Grafana
+      vars:
+        source: "{{ verify_mail_links | select('search', '/explore\\?') | first }}"
+        pane: "{{ (source | regex_replace('^.*&panes=', '') | urldecode | from_json).alr }}"
+      ansible.builtin.uri:
+        url: "{{ grafana }}/api/ds/query"
+        method: POST
+        url_username: admin
+        url_password: "{{ monitoring_grafana_admin_password }}"
+        force_basic_auth: true
+        body_format: json
+        body:
+          queries: "{{ pane.queries }}"
+          from: "{{ pane.range.from }}"
+          to: "{{ pane.range.to }}"
+        return_content: true
+      register: verify_mail_query
+      # VictoriaMetrics shows a point to queries only some 30 seconds after it arrived (-search.latencyOffset).
+      until: >-
+        not (verify_mail_query.status != 200
+          or verify_mail_query.json.results.A.error is defined
+          or verify_mail_query.json.results.A.frames | default([]) | selectattr('schema.fields', 'defined')
+             | map(attribute='schema.fields') | flatten | selectattr('labels', 'defined')
+             | selectattr('labels.backup', 'defined') | selectattr('labels.backup', 'equalto', 'molecule') | list | length == 0)
+      retries: 12
+      delay: 5
+      failed_when: >-
+        verify_mail_query.status != 200
+        or verify_mail_query.json.results.A.error is defined
+        or verify_mail_query.json.results.A.frames | default([]) | selectattr('schema.fields', 'defined')
+           | map(attribute='schema.fields') | flatten | selectattr('labels', 'defined')
+           | selectattr('labels.backup', 'defined') | selectattr('labels.backup', 'equalto', 'molecule') | list | length == 0
+
     # Without following redirects: a login page would be one.
     - name: Grafana answers every link
       ansible.builtin.uri:
@@ -366,12 +431,197 @@
         - victoriametrics
         - victorialogs
 
-# A change of the running center takes a dump of Grafana's and Alertmanager's data first.
+# What repeats, watched past its interval: the Watchdog's ping every minute, and the heartbeats within the absence window
+# of the inventory, which a stopped heartbeat outlasts.
+- name: Verify what repeats
+  hosts: hosts_under_test
+  become: true
+  gather_facts: false
+  vars:
+    center_dir: /srv/monitoring
+    in_center: docker compose --project-directory {{ center_dir }} exec -T victoriametrics wget -qO-
+    alertmanager: http://127.0.0.1:9093/api/v2/alerts?active=true
+    label: "{{ inventory_hostname }}"
+    # The heartbeat lines VictoriaLogs holds for this host, per log input.
+    heartbeat_lines: >-
+      {{ in_center }} 'http://victorialogs:9428/select/logsql/query?query={{
+      ('host:="' ~ label ~ '" (unit:="monitoring-heartbeat.service" OR compose_service:=heartbeat)'
+       ~ ' | stats by (source) count() as lines') | urlencode }}'
+    # The dead-man pings the stub took since a time: their times, and the gaps between them.
+    deadman_pings: >-
+      docker exec {{ molecule_stub }} python3 -I -c 'import json, sys;
+      t = [e["time"] for e in map(json.loads, open("/tmp/webhook.jsonl")) if e["path"] == "/deadman" and e["time"] > float(sys.argv[1])];
+      print(json.dumps({"times": t, "gaps": [b - a for a, b in zip(t, t[1:])]}))'
+  tasks:
+    - name: Read the stub's clock
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command: docker exec {{ molecule_stub }} date +%s
+      register: verify_t0
+      changed_when: false
+
+    - name: Read the host's clock
+      ansible.builtin.command: date +%s
+      register: verify_journal_t0
+      changed_when: false
+
+    - name: Count the heartbeat lines
+      ansible.builtin.command: "{{ heartbeat_lines }}"
+      register: verify_lines_before
+      changed_when: false
+
+    - name: Wait past the absence window, and past a minute
+      ansible.builtin.pause:
+        seconds: 200
+
+    - name: Read the dead-man pings since
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command: "{{ deadman_pings }} {{ verify_t0.stdout }}"
+      register: verify_pings
+      changed_when: false
+
+    - name: The Watchdog pinged the dead-man URL every minute
+      vars:
+        pings: "{{ verify_pings.stdout | from_json }}"
+      ansible.builtin.assert:
+        that:
+          - pings.times | length >= 3
+          - pings.gaps | min > 0
+          - pings.gaps | max < 90
+        fail_msg: "{{ pings | to_json }}"
+        quiet: true
+
+    - name: Count the heartbeat lines again
+      ansible.builtin.command: "{{ heartbeat_lines }}"
+      register: verify_lines_after
+      changed_when: false
+
+    - name: Both heartbeats keep arriving
+      vars:
+        before: "{{ verify_lines_before.stdout_lines | map('from_json') | items2dict(key_name='source', value_name='lines') }}"
+        after: "{{ verify_lines_after.stdout_lines | map('from_json') | items2dict(key_name='source', value_name='lines') }}"
+      ansible.builtin.assert:
+        that:
+          - after.journal | int >= before.journal | default(0) | int + 3
+          - after.docker | int >= before.docker | default(0) | int + 2
+        fail_msg: "{{ before }} -> {{ after }}"
+        quiet: true
+
+    - name: Neither heartbeat alert fires, nor HostDown
+      ansible.builtin.uri:
+        url: "{{ alertmanager }}"
+        return_content: true
+      register: verify_quiet
+      failed_when: >-
+        verify_quiet.json | map(attribute='labels.alertname')
+        | intersect(['HeartbeatMissing', 'DockerHeartbeatMissing', 'HostDown']) | length > 0
+
+    # Alloy labels a journal line with its unit from _SYSTEMD_UNIT, and the center counts the heartbeat by unit.
+    - name: Count the journal's heartbeats since, by their tag and by their unit
+      ansible.builtin.shell: |
+        set -euo pipefail
+        # Sixty more, as the timer runs it, so a line the journal stores without its unit cannot hide among few. Each
+        # start clears the count of starts, of which systemd allows five in ten seconds.
+        for _ in $(seq 60); do
+          systemctl start monitoring-heartbeat.service
+          systemctl reset-failed monitoring-heartbeat.service
+        done
+        journalctl --sync
+        sleep 2
+        until=$(( $(date +%s) - 1 ))
+        count() { journalctl "$@" --since @{{ verify_journal_t0.stdout }} --until @$until --quiet --output cat | grep -cx heartbeat || true; }
+        echo "{\"tagged\": $(count --identifier monitoring-heartbeat), \"unit\": $(count _SYSTEMD_UNIT=monitoring-heartbeat.service)}"
+      args:
+        executable: /bin/bash
+      register: verify_journal_beats
+      changed_when: false
+
+    - name: Every heartbeat is labelled with its unit
+      vars:
+        beats: "{{ verify_journal_beats.stdout | from_json }}"
+      ansible.builtin.assert:
+        that:
+          - beats.tagged >= 63
+          - beats.unit == beats.tagged
+        fail_msg: "{{ verify_journal_beats.stdout }}"
+        quiet: true
+
+    - name: Stop the journal's heartbeat
+      ansible.builtin.systemd_service:
+        name: monitoring-heartbeat.timer
+        state: stopped
+
+    - name: HeartbeatMissing fires for the journal, and not for Docker's
+      ansible.builtin.uri:
+        url: "{{ alertmanager }}"
+        return_content: true
+      register: verify_missing
+      until: >-
+        verify_missing.json | selectattr('labels.alertname', 'equalto', 'HeartbeatMissing')
+        | selectattr('labels.host', 'equalto', label) | selectattr('labels.source', 'equalto', 'journal') | list | length == 1
+      retries: 40
+      delay: 10
+      failed_when: >-
+        verify_missing.json | selectattr('labels.alertname', 'equalto', 'DockerHeartbeatMissing') | list | length > 0
+
+    - name: Start the journal's heartbeat again
+      ansible.builtin.systemd_service:
+        name: monitoring-heartbeat.timer
+        state: started
+
+    - name: HeartbeatMissing resolves
+      ansible.builtin.uri:
+        url: "{{ alertmanager }}"
+        return_content: true
+      register: verify_back
+      until: "'HeartbeatMissing' not in verify_back.json | map(attribute='labels.alertname')"
+      retries: 20
+      delay: 10
+
+# A change of the running center takes a dump of Grafana's and Alertmanager's data first, which the README's commands
+# restore.
 - name: Verify the dump before a change
   hosts: hosts_under_test
   become: true
   gather_facts: false
+  vars:
+    center_dir: /srv/monitoring
+    grafana: http://127.0.0.1:3000
+    alertmanager: http://127.0.0.1:9093/api/v2
+    dumps: /var/backups/compose-app/monitoring
   tasks:
+    - name: Note when the change starts, UTC
+      ansible.builtin.command: date -u +%Y%m%dT%H%M%S
+      register: verify_started
+      changed_when: false
+
+    - name: Name Grafana's organization
+      ansible.builtin.uri:
+        url: "{{ grafana }}/api/org"
+        method: PUT
+        url_username: admin
+        url_password: "{{ monitoring_grafana_admin_password }}"
+        force_basic_auth: true
+        body_format: json
+        body:
+          name: Molecule before the change
+
+    - name: Make a silence
+      ansible.builtin.uri:
+        url: "{{ alertmanager }}/silences"
+        method: POST
+        body_format: json
+        body:
+          matchers:
+            - {name: alertname, value: MoleculeRestore, isRegex: false, isEqual: true}
+          startsAt: "{{ now(utc=true).strftime('%Y-%m-%dT%H:%M:%SZ') }}"
+          endsAt: "{{ '%Y-%m-%dT%H:%M:%SZ' | ansible.builtin.strftime((now(utc=true).timestamp() + 86400) | int, utc=true) }}"
+          createdBy: molecule
+          comment: kept by the dump
+        return_content: true
+      register: verify_silence
+
     - name: Apply the role again with another metrics retention
       delegate_to: localhost
       become: false
@@ -396,6 +646,154 @@
           - verify_dump.stdout_lines == ['alertmanager', 'grafana']
         fail_msg: "{{ verify_dump.stdout_lines }}"
         quiet: true
+
+    - name: List the center's containers
+      ansible.builtin.command: docker compose --project-directory {{ center_dir }} ps --all --format json
+      register: verify_after_dump
+      changed_when: false
+
+    - name: Every service runs again after the dump
+      vars:
+        containers: "{{ verify_after_dump.stdout_lines | map('from_json') | list }}"
+      ansible.builtin.assert:
+        that:
+          - containers | selectattr('State', 'equalto', 'running') | list | length == 8
+        fail_msg: "{{ containers | items2dict(key_name='Service', value_name='Status') | to_json }}"
+
+    - name: Rename the organization
+      ansible.builtin.uri:
+        url: "{{ grafana }}/api/org"
+        method: PUT
+        url_username: admin
+        url_password: "{{ monitoring_grafana_admin_password }}"
+        force_basic_auth: true
+        body_format: json
+        body:
+          name: Molecule after the change
+
+    - name: Lift the silence
+      ansible.builtin.uri:
+        url: "{{ alertmanager }}/silence/{{ verify_silence.json.silenceID }}"
+        method: DELETE
+
+    # The README's commands, as root: the dump of the change, copied aside, and restored with both services stopped.
+    - name: Restore the dump as the README says
+      ansible.builtin.shell: |
+        set -euo pipefail
+        started={{ verify_started.stdout }}
+        dump=$(ls -1 {{ dumps }}/ | awk -v t="$started" '$0 >= t' | head -1)
+        cp "{{ dumps }}/$dump" /root/monitoring-before-upgrade.zst
+        docker compose --project-directory {{ center_dir }} stop grafana alertmanager
+        zstd -dc /root/monitoring-before-upgrade.zst \
+          | tar -C {{ center_dir }}/data -x --numeric-owner --recursive-unlink
+        rm /root/monitoring-before-upgrade.zst
+      args:
+        executable: /bin/bash
+      changed_when: true
+
+    - name: Note when the rollback starts
+      ansible.builtin.command: date +%s
+      register: verify_rollback_started
+      changed_when: false
+
+    # Another retention stands in for the previous version: a change, so the center is dumped first, with Grafana and
+    # Alertmanager stopped, and VictoriaMetrics recreated after the dump.
+    - name: Apply the rollback
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command: >-
+        ansible-playbook --inventory {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/inventory.yml
+        {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/converge.yml
+        --limit {{ inventory_hostname }} --extra-vars monitoring_metrics_retention=11M
+      changed_when: true
+
+    - name: Read the containers' events of the rollback
+      ansible.builtin.command: >-
+        docker events --since {{ verify_rollback_started.stdout }} --until {{ now(utc=true).timestamp() | int + 1 }}
+        --filter type=container --format '{{ '{{' }}.TimeNano{{ '}}' }} {{ '{{' }}.Action{{ '}}' }}
+        {{ '{{' }}index .Actor.Attributes "name"{{ '}}' }}'
+      register: verify_rollback_events
+      changed_when: false
+
+    # Had the dump started Grafana again, the new version would have run on the restored data before compose_app.
+    - name: The dump left Grafana stopped, which started only after VictoriaMetrics was recreated
+      vars:
+        events: "{{ verify_rollback_events.stdout_lines | map('split') | list }}"
+        vm_died: >-
+          {{ events | selectattr(2, 'equalto', 'monitoring-victoriametrics-1') | selectattr(1, 'equalto', 'die')
+             | map(attribute=0) | map('int') | list }}
+        grafana_started: >-
+          {{ events | selectattr(2, 'equalto', 'monitoring-grafana-1') | selectattr(1, 'equalto', 'start')
+             | map(attribute=0) | map('int') | list }}
+      ansible.builtin.assert:
+        that:
+          - vm_died | length > 0
+          - grafana_started | length > 0
+          - grafana_started | min > vm_died | min
+        fail_msg: "{{ verify_rollback_events.stdout_lines }}"
+        quiet: true
+
+    - name: Grafana is back with the organization's name of the dump
+      ansible.builtin.uri:
+        url: "{{ grafana }}/api/org"
+        url_username: admin
+        url_password: "{{ monitoring_grafana_admin_password }}"
+        force_basic_auth: true
+        return_content: true
+      register: verify_restored_org
+      until: verify_restored_org.status == 200
+      retries: 30
+      delay: 2
+      failed_when: (verify_restored_org.json | default({})).name | default('') != 'Molecule before the change'
+
+    - name: Alertmanager is back with the silence active
+      ansible.builtin.uri:
+        url: "{{ alertmanager }}/silence/{{ verify_silence.json.silenceID }}"
+        return_content: true
+      register: verify_restored_silence
+      until: verify_restored_silence.status == 200
+      retries: 30
+      delay: 2
+      failed_when: (verify_restored_silence.json | default({})).status.state | default('') != 'active'
+
+    - name: List the center's containers after the restore
+      ansible.builtin.command: docker compose --project-directory {{ center_dir }} ps --all --format json
+      register: verify_after_restore
+      until: >-
+        verify_after_restore.stdout_lines | map('from_json') | selectattr('Health', 'equalto', 'healthy') | list | length == 6
+      retries: 30
+      delay: 5
+      changed_when: false
+
+    # A dump with no room to write fails the change after Grafana and Alertmanager stopped.
+    - name: Leave the dumps no room  # noqa: command-instead-of-module - ansible.posix is not installed for a test
+      ansible.builtin.command: mount -t tmpfs -o size=16k tmpfs {{ dumps }}
+      changed_when: true
+
+    - name: Apply a change whose dump fails
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command: >-
+        ansible-playbook --inventory {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/inventory.yml
+        {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/converge.yml
+        --limit {{ inventory_hostname }} --extra-vars monitoring_metrics_retention=10M
+      register: verify_failed_dump
+      changed_when: true
+      failed_when: verify_failed_dump.rc == 0 or (verify_failed_dump.stdout ~ verify_failed_dump.stderr) is not search('No space left on device')
+
+    - name: Give the dumps their room back  # noqa: command-instead-of-module - ansible.posix is not installed for a test
+      ansible.builtin.command: umount {{ dumps }}
+      changed_when: true
+
+    - name: List the center's containers after the failed dump
+      ansible.builtin.command: docker compose --project-directory {{ center_dir }} ps --all --format json
+      register: verify_after_failed_dump
+      until: >-
+        verify_after_failed_dump.stdout_lines | map('from_json') | selectattr('State', 'equalto', 'running') | list | length == 8
+        and verify_after_failed_dump.stdout_lines | map('from_json') | selectattr('Health', 'equalto', 'healthy') | list | length == 6
+      retries: 30
+      delay: 5
+      changed_when: false
 
 # Each of the center's secrets reaches the service that uses it: an agent's token vmauth, the admin password Grafana,
 # the dead-man URL Alertmanager.

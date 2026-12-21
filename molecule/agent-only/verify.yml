@@ -6,6 +6,11 @@
   vars:
     received: /var/tmp/monitoring-stub.jsonl
   tasks:
+    - name: Read the host's clock
+      ansible.builtin.command: date +%s
+      register: verify_journal_t0
+      changed_when: false
+
     - name: Alloy is running
       ansible.builtin.systemd_service:
         name: alloy
@@ -38,6 +43,33 @@
         path: /var/lib/monitoring/textfile/host-state.prom
       register: verify_host_state
       failed_when: not verify_host_state.stat.exists
+
+    # Every 15 minutes, longer than verify waits: the timer is active and has its next run set, and its last run passed.
+    - name: Read the host state report's timer
+      ansible.builtin.systemd_service:
+        name: monitoring-host-state.timer
+      register: verify_host_state_timer
+
+    - name: Read the host state report's last run
+      ansible.builtin.systemd_service:
+        name: monitoring-host-state.service
+      register: verify_host_state_service
+
+    - name: The host state report runs again
+      vars:
+        timer: "{{ verify_host_state_timer.status }}"
+        service: "{{ verify_host_state_service.status }}"
+      ansible.builtin.assert:
+        that:
+          - timer.ActiveState == 'active'
+          - timer.NextElapseUSecMonotonic is match('[0-9]')
+          - timer.LastTriggerUSec not in ['', 'n/a', '0']
+          - service.Result == 'success'
+          - service.ExecMainStatus == '0'
+        fail_msg: >-
+          {{ timer | dict2items | selectattr('key', 'in', ['ActiveState', 'NextElapseUSecMonotonic', 'LastTriggerUSec'])
+             | items2dict }} {{ service.Result }} {{ service.ExecMainStatus }}
+        quiet: true
 
     - name: Read Alloy's groups
       ansible.builtin.command: id -nG alloy
@@ -104,6 +136,34 @@
       ansible.builtin.assert:
         that:
           - verify_heartbeat_files.results | map(attribute='stat.exists') | unique | list == [molecule_docker]
+        quiet: true
+
+    # Alloy labels a journal line with its unit from _SYSTEMD_UNIT, and the center counts the heartbeat by unit.
+    - name: Count the journal's heartbeats, by their tag and by their unit
+      ansible.builtin.shell: |
+        set -euo pipefail
+        # Sixty more, as the timer runs it, so a line the journal stores without its unit cannot hide among few. Each
+        # start clears the count of starts, of which systemd allows five in ten seconds.
+        for _ in $(seq 60); do
+          systemctl start monitoring-heartbeat.service
+          systemctl reset-failed monitoring-heartbeat.service
+        done
+        journalctl --sync
+        sleep 2
+        until=$(( $(date +%s) - 1 ))
+        count() { journalctl "$@" --since @{{ verify_journal_t0.stdout }} --until @$until --quiet --output cat | grep -cx heartbeat || true; }
+        echo "{\"tagged\": $(count --identifier monitoring-heartbeat), \"unit\": $(count _SYSTEMD_UNIT=monitoring-heartbeat.service)}"
+      args:
+        executable: /bin/bash
+      register: verify_journal_beats
+      changed_when: false
+
+    - name: Every heartbeat is labelled with its unit
+      ansible.builtin.assert:
+        that:
+          - (verify_journal_beats.stdout | from_json).tagged >= 60
+          - (verify_journal_beats.stdout | from_json).unit == (verify_journal_beats.stdout | from_json).tagged
+        fail_msg: "{{ verify_journal_beats.stdout }}"
         quiet: true
 
 # Turning Docker off stops the heartbeat and removes what compose_app made for it.

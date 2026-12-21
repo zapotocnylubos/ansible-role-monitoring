@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.7.1 (2026-12-21)
+
+- HeartbeatMissing no longer fires for a host whose heartbeat runs: the journal's heartbeat is written by its unit
+  itself, so the journal labels every line with the unit the center counts. Sent through `logger`, which exits at
+  once, about one line in fifteen to twenty was stored without its unit, and a few missed in a row fired the alert.
+- The Watchdog pings the dead-man URL every minute, as the README says; it pinged every two minutes, so a dead-man
+  check of a minute's period and a short grace fired while all was well.
+- The dump of Grafana's and Alertmanager's data before a change of the center holds the silences of the past 15
+  minutes too: Alertmanager writes them to disk only every 15 minutes and when it stops, so the dump left them out.
+  On this upgrade and every later change of the center, Grafana and Alertmanager stop for the dump, some 10 to 30
+  seconds, and those of them that ran start again, also when the dump fails; one stopped on purpose stays stopped.
+  Meanwhile vmalert keeps evaluating and sends Alertmanager the firing alerts again once it is back; Alertmanager
+  keeps its notification log, so no mail goes out twice.
+- The README says how to upgrade and roll back, and how to restore Grafana's and Alertmanager's data from the dump of
+  an upgrade; the tests run those commands.
+- The tests watch the Watchdog's ping every minute, the heartbeats past their window and HeartbeatMissing on a stopped
+  one, the certificate expiry Gatus reports and CertificateExpiring, the host state report's timer, and an alert's
+  Explore query bringing data back.
+- The upgrade dumps the center as above, then recreates Alertmanager once, for its new settings: for seconds it is
+  away, and vmalert sends it the firing alerts again; silences are kept. On each agent it rewrites the heartbeat's
+  unit and reloads systemd; nothing restarts, and the timer's next run writes the first heartbeat the new way.
+
 ## 1.7.0 (2026-12-20)
 
 - Each link of an alert's mail leads to a Grafana page that shows what it promises: its button, now View in

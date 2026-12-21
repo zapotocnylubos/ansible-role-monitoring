@@ -69,6 +69,35 @@
       retries: 20
       delay: 3
 
+    - name: Gatus reports the certificate's expiry for both HTTPS checks, under its two days
+      ansible.builtin.command: >-
+        {{ in_center }} 'http://127.0.0.1:8428/api/v1/query?query={{
+        'gatus_results_certificate_expiration_seconds{group="monitoring-center"}' | urlencode }}'
+      register: verify_cert_expiry
+      until: >-
+        verify_cert_expiry.rc == 0
+        and (verify_cert_expiry.stdout | from_json).data.result | map(attribute='metric.name') | sort == ['grafana', 'ingest']
+      retries: 20
+      delay: 3
+      changed_when: false
+      failed_when: >-
+        verify_cert_expiry.rc != 0
+        or (verify_cert_expiry.stdout | from_json).data.result | map(attribute='value') | map('last') | map('float')
+           | reject('gt', 0) | list | length > 0
+        or (verify_cert_expiry.stdout | from_json).data.result | map(attribute='value') | map('last') | map('float')
+           | reject('le', 2 * 86400) | list | length > 0
+
+    - name: CertificateExpiring fires for both, its threshold above the certificate's lifetime
+      ansible.builtin.command: "{{ in_center }} 'http://alertmanager:9093/api/v2/alerts?active=true'"
+      register: verify_cert_alerts
+      until: >-
+        verify_cert_alerts.rc == 0
+        and verify_cert_alerts.stdout | from_json | selectattr('labels.alertname', 'equalto', 'CertificateExpiring')
+        | map(attribute='labels.name') | sort == ['grafana', 'ingest']
+      retries: 20
+      delay: 5
+      changed_when: false
+
     - name: Alertmanager answers at / although its external URL has a path
       ansible.builtin.uri:
         url: http://127.0.0.1:9093/-/healthy

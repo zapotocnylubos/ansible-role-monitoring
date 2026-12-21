@@ -381,7 +381,16 @@
                'grafana-tls.key': monitoring_center_tls_key,
              } if _monitoring_center_tls | bool else {}) }}
       # Grafana's settings and Alertmanager's silences; the metrics and logs are too large to dump on every change.
-      dump: tar -C {{ monitoring_center_dir | quote }}/data -c grafana alertmanager
+      # Both are stopped for the copy: Alertmanager writes its silences to disk only every 15 minutes and when it
+      # stops, and Grafana's database is then not being written. Whatever the copy does, the services that ran before
+      # it start again, and only those: one stopped on purpose, as the README's rollback stops Grafana and Alertmanager
+      # before it restores their data, stays stopped until compose_app starts it on its own image.
+      dump: >-
+        dc() { docker compose --project-directory {{ monitoring_center_dir | quote }} "$@"; };
+        running=$(dc ps --services --status running);
+        trap '[ -z "$running" ] || dc start $running >&2 || true' EXIT;
+        dc stop grafana alertmanager >&2;
+        tar -C {{ monitoring_center_dir | quote }}/data -c grafana alertmanager
       # Published on every address only when monitoring_center_bind_address says so.
       public: >-
         {{ ['vmauth', 'grafana'] if monitoring_center_bind_address is match('^(|[0.]+|[0:\\[\\]]+)$') else [] }}

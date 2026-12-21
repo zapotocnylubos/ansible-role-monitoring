@@ -4,11 +4,11 @@
 all:
   vars:
     molecule_network: monitoring-test-default
-    molecule_subnet: 10.89.98.0/24
+    molecule_subnet: 10.89.102.0/24
     molecule_stub: monitoring-test-default-stub
-    molecule_stub_ip: 10.89.98.20
+    molecule_stub_ip: 10.89.102.20
     molecule_mail: monitoring-test-default-mail
-    molecule_mail_ip: 10.89.98.21
+    molecule_mail_ip: 10.89.102.21
     molecule_mail_image: axllent/mailpit:v1.34.1
   children:
     hosts_under_test:
@@ -23,7 +23,7 @@ all:
             - https://mirror.gcr.io
       hosts:
         instance:
-          container_ip: 10.89.98.10
+          container_ip: 10.89.102.10
           molecule_image: debian:13
           monitoring_center: true
           monitoring_agent: true
@@ -42,8 +42,10 @@ all:
           monitoring_alertmanager_group_wait: 1s
           monitoring_uptime_interval: 10s
           monitoring_agent_scrape_interval: 10s
+          # Short enough for verify to wait past it, long enough for the heartbeat of every minute to arrive in it.
+          monitoring_center_absence_window: 3m
           # The stub webhook beside the host.
-          monitoring_center_deadman_url: http://10.89.98.20:18999/deadman
+          monitoring_center_deadman_url: http://10.89.102.20:18999/deadman
           # A closed port, so EndpointDown fires.
           monitoring_uptime_checks:
             - name: closed-port
@@ -60,10 +62,10 @@ all:
               folder: Molecule
           # The mail sink beside the host, which takes mail in the clear on its port 1025.
           monitoring_alert_email_to: alerts@example.com
-          monitoring_smtp_host: 10.89.98.21
+          monitoring_smtp_host: 10.89.102.21
           monitoring_smtp_port: 1025
           monitoring_smtp_from: Monitoring <monitoring@example.com>
           monitoring_smtp_require_tls: false
           monitoring_alert_webhooks:
             - name: molecule
-              url: http://10.89.98.20:18999/alerts
+              url: http://10.89.102.20:18999/alerts
