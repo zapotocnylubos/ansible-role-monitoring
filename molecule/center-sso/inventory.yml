@@ -1,0 +1,42 @@
+---
+# A center whose Grafana signs people in through an issuer: a test Dex with passwords, which verify starts on the
+# center's network. Grafana is at http://127.0.0.1:3000, so the issuer sends people back there.
+all:
+  vars:
+    molecule_network: monitoring-test-center-sso
+    molecule_subnet: 10.89.105.0/24
+  children:
+    hosts_under_test:
+      vars:
+        # On the group, not on all: the implicit localhost that delegated tasks run on must stay local.
+        ansible_connection: community.docker.docker
+        ansible_host: "{{ container_name }}"
+        container_name: "{{ molecule_network }}-{{ inventory_hostname }}"
+        # Docker Hub limits anonymous pulls per address, which shared runners exhaust; Google mirrors it without a limit.
+        docker_daemon:
+          registry-mirrors:
+            - https://mirror.gcr.io
+      hosts:
+        instance:
+          container_ip: 10.89.105.10
+          molecule_image: debian:13
+          monitoring_center: true
+          monitoring_agent: true
+          monitoring_logs: false
+          monitoring_uptime: false
+          monitoring_center_url: http://127.0.0.1:8427
+          monitoring_token_secret: molecule-secret-not-for-production-0123456789
+          monitoring_grafana_admin_password: molecule-password-not-for-production
+          monitoring_grafana_oidc:
+            name: Test issuer
+            client_id: grafana
+            client_secret: molecule-oidc-secret-not-for-production
+            auth_url: http://monitoring-test-dex:5556/auth
+            token_url: http://monitoring-test-dex:5556/token
+            api_url: http://monitoring-test-dex:5556/userinfo
+            jwks_url: http://monitoring-test-dex:5556/keys
+            admin_emails:
+              - ada@example.com
+              - zed@example.com
+            viewer_emails:
+              - cy@example.com

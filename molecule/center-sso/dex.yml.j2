@@ -1,0 +1,27 @@
+# The test issuer: people sign in with a password, and Grafana is its one client.
+issuer: http://monitoring-test-dex:5556
+storage:
+  type: sqlite3
+  config:
+    file: /var/dex/dex.db
+web:
+  http: 0.0.0.0:5556
+oauth2:
+  skipApprovalScreen: true
+expiry:
+  idTokens: 1m
+enablePasswordDB: true
+staticPasswords:
+{% for user in users %}
+  - email: {{ user.email }}
+    username: {{ user.email.split('@')[0] }}
+    userID: "{{ user.id }}"
+    # "password"
+    hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+{% endfor %}
+staticClients:
+  - id: grafana
+    name: Grafana
+    secret: molecule-oidc-secret-not-for-production
+    redirectURIs:
+      - http://127.0.0.1:3000/login/generic_oauth

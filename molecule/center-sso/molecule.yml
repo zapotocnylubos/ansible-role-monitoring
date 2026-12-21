@@ -1,0 +1,36 @@
+---
+# A Debian 13 host with Docker inside, a container booted with systemd, which runs a center whose Grafana signs people in through a test issuer.
+# Docker inside a container needs real Docker underneath. bin/setup installs the roles and collections into .ansible.
+dependency:
+  name: galaxy
+  enabled: false
+ansible:
+  cfg:
+    defaults:
+      interpreter_python: /usr/bin/python3
+      roles_path: ${MOLECULE_PROJECT_DIRECTORY}/.ansible/roles
+  executor:
+    backend: ansible-playbook
+    args:
+      ansible_playbook:
+        - --diff
+        - --inventory=${MOLECULE_SCENARIO_DIRECTORY}/inventory.yml
+  playbooks:
+    create: ../default/create.yml
+    prepare: ../default/prepare.yml
+    converge: ../default/converge.yml
+    verify: verify.yml
+    destroy: ../default/destroy.yml
+
+scenario:
+  name: center-sso
+  test_sequence:
+    - destroy
+    - create
+    - prepare
+    - check
+    - converge
+    - idempotence
+    - check
+    - verify
+    - destroy

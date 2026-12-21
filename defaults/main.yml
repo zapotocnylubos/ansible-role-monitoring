@@ -88,6 +88,20 @@ monitoring_metrics_min_free_disk: 1GiB
 # Required with the center.
 monitoring_grafana_admin_password: ""
 
+# Sign-in to Grafana through an OpenID Connect issuer, next to the local admin. Empty: the local admin only.
+#   name: Google                                # the sign-in button's label; default "Single sign-on"
+#   client_id: grafana
+#   client_secret: "{{ vault_grafana_oidc_secret }}"
+#   auth_url: https://id.example.com/auth
+#   token_url: https://id.example.com/token
+#   api_url: https://id.example.com/userinfo
+#   jwks_url: https://id.example.com/keys
+#   admin_emails:                               # who may sign in, by role; anyone else is refused
+#     - ada@example.com
+#   editor_emails: []
+#   viewer_emails: []
+monitoring_grafana_oidc: {}
+
 # Notifications. Email is on when monitoring_alert_email_to is set.
 monitoring_alert_email_to: ""
 monitoring_smtp_host: ""

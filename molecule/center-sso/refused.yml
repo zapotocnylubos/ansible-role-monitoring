@@ -1,0 +1,32 @@
+---
+# One run of the role with monitoring_grafana_oidc changed by verify_change, and the center's settings beside it by
+# verify_change.center: the issuer's check must refuse it, naming the variable.
+- name: Run with {{ verify_change }}
+  vars:
+    oidc_change: "{{ verify_change | dict2items | rejectattr('key', 'equalto', 'center') | items2dict }}"
+    center: "{{ verify_change.center | default({}) }}"
+  block:
+    - name: Apply the role
+      ansible.builtin.include_role:
+        name: "{{ role }}"
+      vars:
+        monitoring_grafana_oidc: >-
+          {{ hostvars[inventory_hostname].monitoring_grafana_oidc | combine(oidc_change)
+             | dict2items | rejectattr('value', 'none') | items2dict }}
+        monitoring_grafana_environment: "{{ center.monitoring_grafana_environment | default({}) }}"
+        monitoring_center_bind_address: "{{ center.monitoring_center_bind_address | default('127.0.0.1') }}"
+        monitoring_center_allow_plain_http: "{{ center.monitoring_center_allow_plain_http | default(false) }}"
+
+    - name: Not refused
+      ansible.builtin.fail:
+        msg: "The role took {{ verify_change }}; it should have refused it."
+      register: verify_not_refused
+  rescue:
+    - name: Refused, naming the variable
+      ansible.builtin.assert:
+        that:
+          - verify_not_refused is not defined
+          - ansible_failed_task.name is search("Check Grafana's sign-in through an issuer")
+          - "'monitoring_grafana_oidc' in ansible_failed_result.msg | default('')"
+        fail_msg: "Refused with: {{ ansible_failed_result.msg | default(ansible_failed_result) }}"
+        quiet: true

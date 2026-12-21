@@ -24,6 +24,42 @@
       links in alerts.
     quiet: true
 
+- name: Check Grafana's sign-in through an issuer
+  vars:
+    oidc: "{{ monitoring_grafana_oidc }}"
+    emails: "{{ _monitoring_grafana_oidc_emails if oidc is mapping else [] }}"
+  ansible.builtin.assert:
+    that:
+      - oidc is mapping
+      - oidc | length == 0 or (
+          oidc.keys() | difference(['name', 'client_id', 'client_secret', 'auth_url', 'token_url', 'api_url', 'jwks_url',
+                                    'admin_emails', 'editor_emails', 'viewer_emails']) | length == 0
+          and ['client_id', 'client_secret', 'auth_url', 'token_url', 'api_url', 'jwks_url']
+              | map('extract', oidc) | map('default', '') | select('string') | select | list | length == 6
+          and ['auth_url', 'token_url', 'api_url', 'jwks_url'] | map('extract', oidc)
+              | reject('match', '^https?://[^/\s]+(/\S*)?$') | list | length == 0
+          and oidc.name | default('-') is string
+          and ['admin_emails', 'editor_emails', 'viewer_emails'] | map('extract', oidc) | map('default', [])
+              | reject('sequence') | list | length == 0
+          and ['admin_emails', 'editor_emails', 'viewer_emails'] | map('extract', oidc) | map('default', [])
+              | select('string') | list | length == 0
+          and emails | length > 0
+          and emails | reject('string') | list | length == 0
+          and emails | reject('match', '^[^@\sA-Z]+@[^@\sA-Z]+$') | list | length == 0
+          and emails | unique | length == emails | length
+          and monitoring_grafana_environment.keys() | select('match', '^GF_AUTH_(GENERIC_OAUTH_|SIGNOUT_REDIRECT_URL$|OAUTH_ALLOW_INSECURE_EMAIL_LOOKUP$)')
+              | list | length == 0
+          and (monitoring_center_external_url | length > 0 or 'GF_SERVER_ROOT_URL' in monitoring_grafana_environment
+               or monitoring_center_bind_address not in ['0.0.0.0', '::', '[::]']))
+    fail_msg: >-
+      monitoring_grafana_oidc is empty, or has client_id, client_secret, auth_url, token_url, api_url and jwks_url (http
+      or https addresses), an optional name, and admin_emails, editor_emails and viewer_emails: lists of lowercase
+      emails, at least one email in all, each in one list only. With it, monitoring_grafana_environment sets none of
+      the GF_AUTH_GENERIC_OAUTH_* settings, GF_AUTH_SIGNOUT_REDIRECT_URL or GF_AUTH_OAUTH_ALLOW_INSECURE_EMAIL_LOOKUP,
+      and a monitoring_center_bind_address on every address needs monitoring_center_external_url, the address the
+      issuer sends people back to.
+    quiet: true
+
 # The messages name hosts, never tokens.
 - name: Check that every agent has a token and a label of its own
   vars:
@@ -379,7 +415,9 @@
                'vmauth-tls.key': monitoring_center_tls_key,
                'grafana-tls.crt': monitoring_center_tls_cert,
                'grafana-tls.key': monitoring_center_tls_key,
-             } if _monitoring_center_tls | bool else {}) }}
+             } if _monitoring_center_tls | bool else {})
+           | combine({'grafana-oidc-client-secret': monitoring_grafana_oidc.client_secret | default('')}
+                     if _monitoring_grafana_oidc | bool else {}) }}
       # Grafana's settings and Alertmanager's silences; the metrics and logs are too large to dump on every change.
       # Both are stopped for the copy: Alertmanager writes its silences to disk only every 15 minutes and when it
       # stops, and Grafana's database is then not being written. Whatever the copy does, the services that ran before
@@ -521,3 +559,97 @@
         owner: root
         group: root
         mode: "0600"
+
+# Grafana checks a person's role only when they sign in, and a person still at the issuer refreshes their session
+# without signing in. So each run signs out anyone who signed in through the issuer and is no longer listed, or whose
+# role differs from their list's: their next sign-in is refused, or gives them their list's role. Grafana does not
+# disable such users. Its API is reached on Grafana's own address on the stack's network.
+- name: Keep Grafana's sign-ins to the listed people, in their roles
+  when: _monitoring_grafana_oidc | bool
+  vars:
+    grafana_api: "{{ _monitoring_grafana_scheme }}://{{ monitoring_grafana_address.stdout | default('') }}:3000/api"
+  block:
+    - name: Find Grafana's address
+      ansible.builtin.shell: >-
+        set -o pipefail;
+        docker compose --project-directory {{ monitoring_center_dir }} ps --quiet grafana
+        | xargs --no-run-if-empty docker inspect
+        --format '{{ '{{' }}(index .NetworkSettings.Networks "{{ monitoring_center_project_name }}").IPAddress{{ '}}' }}'
+      args:
+        executable: /bin/bash
+      register: monitoring_grafana_address
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    # In check mode Grafana may not run yet, or still have the admin password a real run would set.
+    - name: Check that Grafana's address was found
+      ansible.builtin.assert:
+        that:
+          - monitoring_grafana_address.stdout | length > 0
+        fail_msg: >-
+          Grafana's address on the {{ monitoring_center_project_name }} network was not found, so nobody taken off
+          monitoring_grafana_oidc's lists was signed out: {{ monitoring_grafana_address.stderr | default('') }}
+        quiet: true
+      when: not ansible_check_mode
+
+    - name: List Grafana's users and their roles
+      ansible.builtin.uri:
+        url: "{{ grafana_api }}/org/users"
+        url_username: admin
+        url_password: "{{ monitoring_grafana_admin_password }}"
+        force_basic_auth: true
+        validate_certs: false
+        status_code: "{{ [200, 401] if ansible_check_mode else [200] }}"
+      register: monitoring_grafana_users
+      check_mode: false
+      when: monitoring_grafana_address.stdout | length > 0
+
+    - name: Read the sessions of the people not in their list's role
+      vars:
+        wrong: >-
+          {%- set found = [] -%}
+          {%- for user in monitoring_grafana_users.json | default([]) -%}
+          {%-   if 'Generic OAuth' in user.authLabels | default([], true)
+                  and _monitoring_grafana_oidc_role_by_email.get(user.email | lower) != user.role -%}
+          {%-     set _ = found.append(user) -%}
+          {%-   endif -%}
+          {%- endfor -%}
+          {{ found }}
+      ansible.builtin.uri:
+        url: "{{ grafana_api }}/admin/users/{{ item.userId }}/auth-tokens"
+        url_username: admin
+        url_password: "{{ monitoring_grafana_admin_password }}"
+        force_basic_auth: true
+        validate_certs: false
+      loop: "{{ wrong if monitoring_grafana_users.status | default(0) == 200 else [] }}"
+      loop_control:
+        label: "{{ item.login }}: {{ item.role }}"
+      register: monitoring_grafana_sessions
+      check_mode: false
+
+    - name: Note who to sign out
+      ansible.builtin.set_fact:
+        monitoring_grafana_sign_out: >-
+          {{ monitoring_grafana_sessions.results | default([]) | selectattr('json', 'defined')
+             | selectattr('json') | map(attribute='item') | list }}
+
+    - name: Sign out the people no longer listed, or listed in another role
+      ansible.builtin.uri:
+        url: "{{ grafana_api }}/admin/users/{{ item.userId }}/logout"
+        method: POST
+        url_username: admin
+        url_password: "{{ monitoring_grafana_admin_password }}"
+        force_basic_auth: true
+        validate_certs: false
+      loop: "{{ monitoring_grafana_sign_out }}"
+      loop_control:
+        label: "{{ item.login }}"
+      changed_when: true
+      when: not ansible_check_mode
+
+    - name: Report the people a run would sign out
+      ansible.builtin.debug:
+        msg: "Grafana would sign out: {{ monitoring_grafana_sign_out | map(attribute='login') | list }}"
+      changed_when: monitoring_grafana_sign_out | length > 0
+      when: ansible_check_mode

@@ -22,6 +22,10 @@ writing a rule. From one server to a fleet: the defaults fit a small setup, and 
   before it became active.
 - **The monitoring is monitored**: a Watchdog pings a dead-man URL every minute, and each host writes a heartbeat to
   its journal and its Docker logs, so a quiet host is told apart from one whose logs stopped arriving.
+- **Sign-in through your identity provider**, optionally: people sign in to Grafana with an OpenID Connect issuer,
+  only the emails you list get in, each with the role of its list, and someone taken off the lists or moved to
+  another is signed out at the next run. The local admin stays as the way in while the issuer is down. See [Signing in through an
+  issuer](#signing-in-through-an-issuer).
 - **One token per host**, derived from a single secret, which can only push, and whose `host` label is forced: a
   compromised host cannot query the monitoring or pose as another host.
 - **As small as you need**: without logs and uptime checks, the center is five containers.
@@ -49,7 +53,7 @@ writing a rule. From one server to a fleet: the defaults fit a small setup, and 
 roles:
   - name: zapotocnylubos.monitoring
     src: git+https://github.com/zapotocnylubos/ansible-role-monitoring.git
-    version: v1.7.1
+    version: v1.8.0
   # The center and the Docker heartbeat are deployed with it.
   - name: zapotocnylubos.compose_app
     src: git+https://github.com/zapotocnylubos/ansible-role-compose-app.git
@@ -178,6 +182,7 @@ them.
 | `monitoring_center_external_url`             | bind address        | Where people open Grafana; an alert links to its Explore.                         |
 | `monitoring_center_publish_internal`         | `false`             | Publish the internal services on loopback, for debugging.                         |
 | `monitoring_grafana_admin_password`          | required            | Grafana's admin password, 12+ characters. In Vault.                               |
+| `monitoring_grafana_oidc`                    | `{}`                | Sign-in through an OpenID Connect issuer, and who may in; see below.              |
 | `monitoring_grafana_environment`             | `{}`                | Extra `GF_*` settings for Grafana.                                                |
 | `monitoring_metrics_retention`               | `13M`               | How long metrics are kept.                                                        |
 | `monitoring_metrics_min_free_disk`           | `1GiB`              | VictoriaMetrics stops taking samples below this much free disk.                   |
@@ -223,6 +228,76 @@ them.
 | `monitoring_log_max_size`                    | `10m`               | The size of each container log file Docker keeps.                                 |
 | `monitoring_log_max_file`                    | `3`                 | How many container log files Docker keeps.                                        |
 | `monitoring_wait_timeout`                    | `300`               | Seconds to wait for every service to be healthy.                                  |
+
+### Signing in through an issuer
+
+With `monitoring_grafana_oidc`, Grafana's sign-in sends people to the issuer and back, signed in. Only the emails in
+its lists get in, each with the role of its list; anyone else ends on Grafana's login page with its refusal. The
+issuer's addresses are given each, since Grafana reads no discovery document:
+
+```yaml
+monitoring_center_external_url: https://grafana.example.com   # the address people use; the issuer sends them back to it
+monitoring_grafana_oidc:
+  name: Google                       # the sign-in button's label
+  client_id: grafana
+  client_secret: "{{ vault_grafana_oidc_secret }}"
+  auth_url: https://id.example.com/auth
+  token_url: https://id.example.com/token
+  api_url: https://id.example.com/userinfo
+  jwks_url: https://id.example.com/keys
+  admin_emails:
+    - ada@example.com
+  editor_emails: []
+  viewer_emails:
+    - grace@example.com
+```
+
+The issuer sends people back to `<monitoring_center_external_url>/login/generic_oauth`, which it must allow, exactly.
+With [`zapotocnylubos.identity`](https://github.com/zapotocnylubos/ansible-role-identity) as the issuer, Grafana is one
+of its `identity_clients` and its secret is derived:
+
+```yaml
+# group_vars/all.yml, beside identity's variables
+identity_clients:
+  - id: grafana
+    name: Grafana
+    redirect_uris:
+      - https://grafana.example.com/login/generic_oauth
+```
+
+```yaml
+# the center's host
+monitoring_grafana_oidc:
+  client_id: grafana
+  client_secret: "{{ ('client:grafana:1:' ~ identity_secret) | hash('sha256') }}"
+  auth_url: "{{ identity_url }}/auth"
+  token_url: "{{ identity_url }}/token"
+  api_url: "{{ identity_url }}/userinfo"
+  jwks_url: "{{ identity_url }}/keys"
+  admin_emails: "{{ people | selectattr('roles', 'contains', 'grafana-admin') | map(attribute='email') | list }}"
+```
+
+- **Opening Grafana**, or any link to it such as an alert's, signs the person in at the issuer and lands them on that
+  page. Grafana checks the ID token's signature against the issuer's keys and knows people by the issuer's subject,
+  never by matching an email to an existing account, and only when the issuer has verified the email. Their role
+  follows the lists at each sign-in.
+- **Taking someone off the lists**, or moving them to another, signs them out on the next run of the play: their next
+  sign-in is refused, or gives them the new list's role. Listed again, they simply sign in. A person suspended at the
+  issuer is signed out at Grafana's next token refresh, when their token expires.
+- **Signing out** lands on Grafana's login form, which does not sign the person straight back in. The issuer may still
+  have its own session, so the sign-in button can take them back without a password.
+- **While the issuer is down**, people already signed in stay until their token needs refreshing. Then the local
+  admin is the way in: `/login?disableAutoLogin`, as `admin` with `monitoring_grafana_admin_password`.
+- **One device at a time** stays refreshed with an issuer that keeps one refresh token per person and app, as Dex
+  does: a second device's sign-in signs the first out at its next refresh.
+- **Accounts:** the first sign-in makes a new Grafana user. A local user of the same login as a person's email blocks
+  their sign-in; rename or remove it. Service account tokens a person made stay when they are taken off the lists:
+  review them as the local admin, under Administration. Turning `monitoring_grafana_oidc` off leaves the users it made in Grafana, unable
+  to sign in.
+- Grafana's address, which it builds its links and the issuer's way back from, is set from
+  `monitoring_center_external_url`, or the bind address and port; a center bound to every address needs
+  `monitoring_center_external_url`. The `GF_AUTH_GENERIC_OAUTH_*` settings are the role's, refused in
+  `monitoring_grafana_environment`.
 
 ## Recipes
 
@@ -499,6 +574,16 @@ test:
   route, heartbeat or uptime dashboard, and only the VictoriaMetrics and Alertmanager data sources; the mail
   greeting and STARTTLS required; a mail login without STARTTLS refused; empty ports publishing nothing, and an empty
   Grafana port without `monitoring_center_external_url` refused.
+- `center-sso`, with a test issuer: an alert's Explore link, signed out, signing in and landing on that query as Admin;
+  a Viewer; a person in no list ending on the login page, refused, without a loop; staying signed in past several
+  token lifetimes; a second device's sign-in signing the first out at its refresh; a person the issuer refuses
+  signed out at their refresh, with the issuer still answering; sign-out landing on the login form; a person dropped
+  from the lists signed out by the next run, with no session left, and refused, and let in again when listed again;
+  an admin moved to the viewers signed out and a Viewer at the next sign-in; the local admin at the login form, not
+  redirected, with the issuer stopped; the client secret as a file, not in Grafana's environment; and refusals of a
+  missing address, an email in capitals or in two lists, no emails, an address without a scheme, a list given as one
+  string, a generic OAuth setting in `monitoring_grafana_environment` and a center on every address without
+  `monitoring_center_external_url`.
 - `center-tls`: Grafana and the ingest port over HTTPS from outside the host; a push stored under its agent's label;
   vmauth scraped over TLS; Gatus reporting the certificate's expiry of both HTTPS checks, and CertificateExpiring firing
   for both with its threshold retuned above the certificate's lifetime; Alertmanager at `/` under an external URL with a

@@ -8,3 +8,4 @@ kinds:
   - yaml: "**/molecule/*/inventory.yml"
   - yaml: "**/molecule/*/project-rules.yml"
   - yaml: "**/molecule/*/heartbeat-1.4.yml"
+  - tasks: "**/molecule/*/refused.yml"

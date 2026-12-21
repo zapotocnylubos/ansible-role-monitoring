@@ -1,0 +1,378 @@
+---
+- name: Verify
+  hosts: hosts_under_test
+  become: true
+  gather_facts: false
+  vars:
+    center_dir: /srv/monitoring
+    grafana: http://127.0.0.1:3000
+    role: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"
+    # An alert's Explore link: a long address with a query in it.
+    explore: "{{ grafana }}/explore?orgId=1&left=%7B%22queries%22%3A%5B%7B%22expr%22%3A%22up%22%7D%5D%7D"
+    dex_users:
+      - {email: ada@example.com, id: "1"}
+      - {email: bob@example.com, id: "2"}
+      - {email: cy@example.com, id: "3"}
+  tasks:
+    # The test issuer: Dex with passwords, ID tokens of one minute so refreshes happen within the test, and a store
+    # that keeps refresh tokens across a restart; 2.45.1, as 2.46.0 and 2.46.1 hang on their SQLite store at a
+    # refresh. Grafana reaches it on the center's network; a browser here through its published port.
+    - name: Make the test issuer's directory
+      ansible.builtin.file:
+        path: /srv/test-dex
+        state: directory
+        mode: "0755"
+
+    - name: Write the test issuer's configuration
+      ansible.builtin.template:
+        src: dex.yml.j2
+        dest: /srv/test-dex/config.yml
+        mode: "0644"
+      vars:
+        users: "{{ dex_users }}"
+
+    - name: Start the test issuer
+      ansible.builtin.command: >-
+        docker run --detach --name monitoring-test-dex --network {{ monitoring_center_project_name | default('monitoring') }}
+        --publish 127.0.0.1:5556:5556 --volume /srv/test-dex:/etc/test-dex:ro
+        --entrypoint dex ghcr.io/dexidp/dex:v2.45.1 serve /etc/test-dex/config.yml
+      changed_when: true
+
+    - name: Wait for the test issuer
+      ansible.builtin.uri:
+        url: http://127.0.0.1:5556/.well-known/openid-configuration
+      register: verify_dex_up
+      until: verify_dex_up.status == 200
+      retries: 30
+      delay: 2
+
+    # A browser: opens an address, follows every redirect, and signs in at the issuer's form when it lands there.
+    - name: Write the browser
+      ansible.builtin.copy:
+        dest: /usr/local/bin/sso-open
+        mode: "0755"
+        content: |
+          #!/bin/bash
+          # sso-open <jar> <email> <address>: prints the last page's status and address.
+          set -euo pipefail
+          mkdir -p /tmp/sso
+          jar=/tmp/sso/$1 email=$2 start=$3
+          open() {
+            curl --silent --location --max-redirs 20 --cookie-jar "$jar" --cookie "$jar" \
+              --resolve monitoring-test-dex:5556:127.0.0.1 --output /tmp/sso/body \
+              --write-out '%{http_code} %{url_effective}' "$@"
+          }
+          out=$(open "$start")
+          case "${out#* }" in
+            http://monitoring-test-dex:5556/*)
+              out=$(open --data-urlencode "login=$email" --data-urlencode password=password "${out#* }") ;;
+          esac
+          echo "$out"
+
+    # Asks with a person's cookies, as their browser does, keeping the cookies Grafana sets.
+    - name: Write the browser's plain request
+      ansible.builtin.copy:
+        dest: /usr/local/bin/sso-ask
+        mode: "0755"
+        content: |
+          #!/bin/bash
+          # sso-ask <jar> <curl arguments...>
+          jar=/tmp/sso/$1; shift
+          exec curl --silent --cookie-jar "$jar" --cookie "$jar" "$@"
+
+    # What an alert links to: signed out, the person signs in at the issuer and lands on the query.
+    - name: Open an alert's Explore link, signed out, and sign in as an admin
+      ansible.builtin.command: sso-open ada1 ada@example.com '{{ explore }}'
+      register: verify_ada
+      changed_when: false
+
+    - name: Open a link as a viewer and as a person in no list
+      ansible.builtin.command: sso-open {{ item.jar }} {{ item.email }} '{{ grafana }}/'
+      loop:
+        - {jar: cy, email: cy@example.com}
+        - {jar: bob, email: bob@example.com}
+      register: verify_others
+      changed_when: false
+
+    - name: Read who each is in Grafana
+      ansible.builtin.command: "sso-ask {{ item }} {{ grafana }}/api/user/orgs"
+      loop: [ada1, cy, bob]
+      register: verify_whoami
+      changed_when: false
+
+    - name: The admin lands on the query as Admin, the viewer is a Viewer, the unlisted person is refused
+      vars:
+        orgs: "{{ verify_whoami.results | map(attribute='stdout') | list }}"
+        bob_page: "{{ verify_others.results[1].stdout }}"
+      ansible.builtin.assert:
+        that:
+          - verify_ada.stdout == '200 ' ~ explore
+          - (orgs[0] | from_json)[0].role == 'Admin'
+          - (orgs[1] | from_json)[0].role == 'Viewer'
+          # A final page, the login page with Grafana's error, not a redirect loop; and no session.
+          - bob_page is match('^200 ' ~ grafana ~ '/login')
+          - (orgs[2] | from_json).message is defined
+        fail_msg: "ada: {{ verify_ada.stdout }}; others: {{ verify_others.results | map(attribute='stdout') | list }}; {{ orgs }}"
+        quiet: true
+
+    - name: Read the login page the unlisted person was left on
+      ansible.builtin.slurp:
+        src: /tmp/sso/body
+      register: verify_bob_page
+
+    - name: It shows why they were refused
+      ansible.builtin.assert:
+        that:
+          - verify_bob_page.content | b64decode is search('"loginError":"IdP did not return a role')
+        fail_msg: The login page the unlisted person was left on shows no refusal.
+        quiet: true
+
+    # Tokens last a minute: past it, Grafana refreshes them at the issuer.
+    - name: Wait past a token's life
+      ansible.builtin.pause:
+        seconds: 75
+
+    - name: Ask Grafana as the admin and the viewer
+      ansible.builtin.shell: >-
+        sso-ask {{ item }} --output /dev/null --write-out '%{http_code}' {{ grafana }}/api/user
+      loop: [ada1, cy]
+      register: verify_refreshed
+      changed_when: false
+
+    - name: Both stay signed in
+      ansible.builtin.assert:
+        that:
+          - verify_refreshed.results | map(attribute='stdout') | list == ['200', '200']
+        fail_msg: "{{ verify_refreshed.results | map(attribute='stdout') | list }}"
+        quiet: true
+
+    # A second device: the issuer keeps one refresh token per person and app, so the first device's next refresh fails.
+    - name: Sign in as the admin on a second device
+      ansible.builtin.command: sso-open ada2 ada@example.com '{{ grafana }}/'
+      register: verify_ada2
+      changed_when: false
+      failed_when: verify_ada2.stdout != '200 ' ~ grafana ~ '/'
+
+    # Refused at the issuer, as a person suspended in Workspace is: Google refuses their refresh. Here the viewer's
+    # account is replaced under the same email, which Dex refuses at a refresh the same way; a person dropped from
+    # its static passwords instead is looked up in its store inside the refresh's transaction, which hangs Dex 2.45.1
+    # on SQLite (dexidp/dex#4209). Google's refresh does not touch the store.
+    - name: Replace the viewer's account at the issuer
+      ansible.builtin.template:
+        src: dex.yml.j2
+        dest: /srv/test-dex/config.yml
+        mode: "0644"
+      vars:
+        users: "{{ dex_users | rejectattr('email', 'equalto', 'cy@example.com') | list + [{'email': 'cy@example.com', 'id': '3b'}] }}"
+
+    - name: Restart the test issuer with it
+      ansible.builtin.command: docker restart monitoring-test-dex
+      changed_when: true
+
+    - name: Wait past another token's life
+      ansible.builtin.pause:
+        seconds: 75
+
+    - name: Ask Grafana from each device, and as the refused viewer
+      ansible.builtin.shell: >-
+        sso-ask {{ item }} --output /dev/null --write-out '%{http_code}' {{ grafana }}/api/user
+      loop: [ada1, ada2, cy]
+      register: verify_after_refresh
+      changed_when: false
+
+    # A refresh the issuer answers, not one Grafana gave up waiting for: the issuer still signs a person in.
+    - name: Read the issuer's keys
+      ansible.builtin.uri:
+        url: http://127.0.0.1:5556/keys
+        timeout: 10
+      register: verify_dex_keys
+
+    - name: The first device and the refused viewer are signed out at their refresh; the second device stays
+      ansible.builtin.assert:
+        that:
+          - verify_after_refresh.results | map(attribute='stdout') | list == ['401', '200', '401']
+          - verify_dex_keys.status == 200
+        fail_msg: "{{ verify_after_refresh.results | map(attribute='stdout') | list }}"
+        quiet: true
+
+    - name: Sign out on the second device
+      ansible.builtin.shell: >-
+        sso-ask ada2 --location --output /tmp/sso/signed-out
+        --resolve monitoring-test-dex:5556:127.0.0.1 --write-out '%{http_code} %{url_effective}' {{ grafana }}/logout
+      register: verify_signout
+      changed_when: false
+
+    - name: Read the page signing out lands on
+      ansible.builtin.slurp:
+        src: /tmp/sso/signed-out
+      register: verify_signout_page
+
+    - name: It is the login form, not a sign-in sending the person straight back
+      ansible.builtin.assert:
+        that:
+          - verify_signout.stdout == '200 ' ~ grafana ~ '/login?disableAutoLogin'
+        fail_msg: "{{ verify_signout.stdout }}"
+        quiet: true
+
+    # Dropped from the lists while still at the issuer: the next run signs them out and disables them.
+    - name: Sign in as the admin again
+      ansible.builtin.command: sso-open ada3 ada@example.com '{{ grafana }}/'
+      register: verify_ada3
+      changed_when: false
+      failed_when: verify_ada3.stdout != '200 ' ~ grafana ~ '/'
+
+    - name: Drop the admin from the lists
+      ansible.builtin.include_role:
+        name: "{{ role }}"
+      vars:
+        monitoring_grafana_oidc: "{{ hostvars[inventory_hostname].monitoring_grafana_oidc | combine({'admin_emails': ['zed@example.com']}) }}"
+
+    - name: Ask Grafana as the dropped admin, and try to sign in again
+      ansible.builtin.shell: |
+        set -eo pipefail
+        sso-ask ada3 --output /dev/null --write-out '%{http_code}\n' {{ grafana }}/api/user
+        sso-open ada4 ada@example.com '{{ grafana }}/' >/dev/null
+        sso-ask ada4 --output /dev/null --write-out '%{http_code}\n' {{ grafana }}/api/user
+      args:
+        executable: /bin/bash
+      register: verify_dropped
+      changed_when: false
+
+    - name: Read Grafana's users as the local admin
+      ansible.builtin.uri:
+        url: "{{ grafana }}/api/org/users"
+        url_username: admin
+        url_password: "{{ monitoring_grafana_admin_password }}"
+        force_basic_auth: true
+      register: verify_users
+
+    - name: Read the dropped admin's sessions in Grafana
+      ansible.builtin.uri:
+        url: "{{ grafana }}/api/admin/users/{{ (verify_users.json | selectattr('email', 'equalto', 'ada@example.com') | first).userId }}/auth-tokens"
+        url_username: admin
+        url_password: "{{ monitoring_grafana_admin_password }}"
+        force_basic_auth: true
+      register: verify_dropped_sessions
+
+    - name: Signed out at once by the run, with no session left, and refused a new sign-in
+      ansible.builtin.assert:
+        that:
+          - verify_dropped.stdout_lines == ['401', '401']
+          - verify_dropped_sessions.json | length == 0
+        fail_msg: "{{ verify_dropped.stdout_lines }}; sessions left: {{ verify_dropped_sessions.json | length }}"
+        quiet: true
+
+    - name: List the admin again
+      ansible.builtin.include_role:
+        name: "{{ role }}"
+
+    - name: Sign in as the admin listed again
+      ansible.builtin.shell: |
+        set -eo pipefail
+        sso-open ada5 ada@example.com '{{ grafana }}/' >/dev/null
+        sso-ask ada5 {{ grafana }}/api/user/orgs
+      args:
+        executable: /bin/bash
+      register: verify_relisted
+      changed_when: false
+
+    - name: Let in again, as Admin
+      ansible.builtin.assert:
+        that:
+          - (verify_relisted.stdout | from_json)[0].role == 'Admin'
+        fail_msg: "{{ verify_relisted.stdout }}"
+        quiet: true
+
+    # Moved to a lower role while signed in: the next run signs them out, and they sign in again in the new role.
+    - name: Move the admin to the viewers
+      ansible.builtin.include_role:
+        name: "{{ role }}"
+      vars:
+        monitoring_grafana_oidc: >-
+          {{ hostvars[inventory_hostname].monitoring_grafana_oidc
+             | combine({'admin_emails': ['zed@example.com'], 'viewer_emails': ['cy@example.com', 'ada@example.com']}) }}
+
+    - name: Ask Grafana as the moved admin, and sign in again
+      ansible.builtin.shell: |
+        set -eo pipefail
+        sso-ask ada5 --output /dev/null --write-out '%{http_code}\n' {{ grafana }}/api/user
+        sso-open ada6 ada@example.com '{{ grafana }}/' >/dev/null
+        sso-ask ada6 {{ grafana }}/api/user/orgs
+      args:
+        executable: /bin/bash
+      register: verify_moved
+      changed_when: false
+
+    - name: Signed out, and a Viewer at the next sign-in
+      ansible.builtin.assert:
+        that:
+          - verify_moved.stdout_lines[0] == '401'
+          - (verify_moved.stdout_lines[1] | from_json)[0].role == 'Viewer'
+        fail_msg: "{{ verify_moved.stdout_lines }}"
+        quiet: true
+
+    - name: Make the admin an admin again
+      ansible.builtin.include_role:
+        name: "{{ role }}"
+
+    # While the issuer is down, the local admin is the way in, at the login form without the automatic sign-in.
+    - name: Stop the test issuer
+      ansible.builtin.command: docker stop monitoring-test-dex
+      changed_when: true
+
+    - name: Open the login form without the automatic sign-in
+      ansible.builtin.uri:
+        url: "{{ grafana }}/login?disableAutoLogin"
+        follow_redirects: none
+      register: verify_form
+
+    - name: Sign in as the local admin
+      ansible.builtin.uri:
+        url: "{{ grafana }}/login"
+        method: POST
+        body_format: json
+        body:
+          user: admin
+          password: "{{ monitoring_grafana_admin_password }}"
+      register: verify_local_admin
+
+    - name: The form is there, not a redirect to the issuer, and the local admin gets in
+      ansible.builtin.assert:
+        that:
+          - verify_form.status == 200
+          - verify_local_admin.status == 200
+        quiet: true
+
+    - name: Start the test issuer again
+      ansible.builtin.command: docker start monitoring-test-dex
+      changed_when: true
+
+    - name: Read Grafana's secret settings as the container has them
+      ansible.builtin.command: >-
+        docker compose --project-directory {{ center_dir }} exec -T grafana sh -c
+        'cat /run/secrets/grafana-oidc-client-secret; echo; env | grep -c "^GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET=" || true'
+      register: verify_secret
+      changed_when: false
+      no_log: true
+
+    - name: The client secret reaches Grafana as a file
+      ansible.builtin.assert:
+        that:
+          - verify_secret.stdout_lines[0] == monitoring_grafana_oidc.client_secret
+          - verify_secret.stdout_lines[1] == '0'
+        fail_msg: The client secret file is not what was set, or the secret is in Grafana's environment.
+        quiet: true
+
+    - name: A refused input
+      ansible.builtin.include_tasks: refused.yml
+      loop:
+        - {jwks_url: null}
+        - {admin_emails: ["Ada@example.com"]}
+        - {viewer_emails: ["ada@example.com"]}
+        - {admin_emails: [], viewer_emails: []}
+        - {auth_url: "id.example.com/auth"}
+        - {admin_emails: "ada@example.com"}
+        - center: {monitoring_grafana_environment: {GF_AUTH_GENERIC_OAUTH_SCOPES: openid}}
+        - center: {monitoring_center_bind_address: 0.0.0.0, monitoring_center_allow_plain_http: true}
+      loop_control:
+        loop_var: verify_change

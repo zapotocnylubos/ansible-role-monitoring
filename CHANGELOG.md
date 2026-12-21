@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.0 (2026-12-21)
+
+- `monitoring_grafana_oidc`: Grafana signs people in through an OpenID Connect issuer, next to the local admin. Only
+  the emails listed, and verified by the issuer, get in, each with the role of its list; each run signs out the
+  people who signed in that way and are no longer listed, or listed in another role. Signing out lands on the login
+  form.
+- Nothing changes on a host without it. Turning it on recreates Grafana once and sets its root URL from
+  `monitoring_center_external_url`, or the bind address and port, which its own links are built from; local users
+  stay, and people signing in through the issuer are new Grafana users.
+
 ## 1.7.1 (2026-12-21)
 
 - HeartbeatMissing no longer fires for a host whose heartbeat runs: the journal's heartbeat is written by its unit

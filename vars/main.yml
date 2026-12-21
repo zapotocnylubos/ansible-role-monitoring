@@ -98,7 +98,8 @@ _monitoring_config_hash:
   vmauth: "{{ lookup('ansible.builtin.template', 'vmauth.yml.j2') | hash('sha256') }}"
   grafana: >-
     {{ (lookup('ansible.builtin.template', 'grafana/datasources.yml.j2')
-        ~ monitoring_center_tls_cert ~ monitoring_center_tls_key) | hash('sha256') }}
+        ~ monitoring_center_tls_cert ~ monitoring_center_tls_key
+        ~ monitoring_grafana_oidc.client_secret | default('')) | hash('sha256') }}
   tls: "{{ (monitoring_center_tls_cert ~ monitoring_center_tls_key) | hash('sha256') }}"
   victoriametrics: "{{ lookup('ansible.builtin.template', 'victoriametrics/scrape.yml.j2') | hash('sha256') }}"
   vmalert: >-
@@ -170,3 +171,34 @@ _monitoring_user_dashboards: >-
                                                 ~ board.folder ~ '/' ~ (board.path | basename)})) -%}
   {%- endfor -%}
   {{ boards }}
+
+# Grafana's sign-in through an issuer, and the role each listed email gets, once the issuer has verified it: anyone
+# else is refused (strict).
+_monitoring_grafana_oidc: "{{ monitoring_grafana_oidc | length > 0 }}"
+_monitoring_grafana_oidc_roles:
+  Admin: admin_emails
+  Editor: editor_emails
+  Viewer: viewer_emails
+_monitoring_grafana_oidc_emails: >-
+  {{ monitoring_grafana_oidc.admin_emails | default([]) + monitoring_grafana_oidc.editor_emails | default([])
+     + monitoring_grafana_oidc.viewer_emails | default([]) }}
+_monitoring_grafana_role_path: >-
+  {%- set parts = [] -%}
+  {%- for role, key in _monitoring_grafana_oidc_roles.items() -%}
+  {%-   set emails = monitoring_grafana_oidc[key] | default([]) -%}
+  {%-   if emails | length > 0 -%}
+  {%-     set quoted = [] -%}
+  {%-     for email in emails -%}{%- set _ = quoted.append("'" ~ email | replace("'", "\\'") ~ "'") -%}{%- endfor -%}
+  {%-     set _ = parts.append('contains([' ~ quoted | join(', ') ~ '], email) && ' ~ "'" ~ role ~ "'") -%}
+  {%-   endif -%}
+  {%- endfor -%}
+  email_verified == `true` && ({{ parts | join(' || ') }})
+# The role each listed email has in Grafana.
+_monitoring_grafana_oidc_role_by_email: >-
+  {%- set roles = {} -%}
+  {%- for role, key in _monitoring_grafana_oidc_roles.items() -%}
+  {%-   for email in monitoring_grafana_oidc[key] | default([]) -%}{%- set _ = roles.update({email: role}) -%}{%- endfor -%}
+  {%- endfor -%}
+  {{ roles }}
+# The address Grafana is reached at, which it builds the issuer's callback and the sign-out page from.
+_monitoring_grafana_root_url: "{{ _monitoring_external_url | trim | regex_replace('/+$', '') }}"

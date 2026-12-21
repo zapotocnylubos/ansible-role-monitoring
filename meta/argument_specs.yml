@@ -120,6 +120,46 @@ argument_specs:
         type: str
         no_log: true
         description: Required with the center, at least 12 characters. Grafana's admin password. Keep it in Ansible Vault.
+      monitoring_grafana_oidc:
+        type: dict
+        description:
+          - Sign-in to Grafana through an OpenID Connect issuer, next to the local admin. Empty is the local admin only.
+            Only the emails listed get in, each with the role of its list.
+        options:
+          name:
+            type: str
+            description: The sign-in button's label; "Single sign-on" when not given.
+          client_id:
+            type: str
+            description: Grafana's client id at the issuer.
+          client_secret:
+            type: str
+            no_log: true
+            description: Grafana's client secret at the issuer. In Vault.
+          auth_url:
+            type: str
+            description: The issuer's authorization address.
+          token_url:
+            type: str
+            description: The issuer's token address.
+          api_url:
+            type: str
+            description: The issuer's user info address.
+          jwks_url:
+            type: str
+            description: The issuer's signing keys (JWKS) address; Grafana checks the ID token's signature with them.
+          admin_emails:
+            type: list
+            elements: str
+            description: The people who sign in as Admin, by lowercase email.
+          editor_emails:
+            type: list
+            elements: str
+            description: The people who sign in as Editor.
+          viewer_emails:
+            type: list
+            elements: str
+            description: The people who sign in as Viewer.
       monitoring_alert_email_to:
         type: str
         description: Where alert emails go. Empty turns email off.
