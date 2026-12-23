@@ -1,6 +1,6 @@
 ---
-# A Debian 13 host with Docker inside, a container booted with systemd, which runs the center alone with TLS, reached
-# from the controller over the test network. Docker inside a container needs real Docker underneath. bin/setup
+# A Debian 13 host with Docker inside, a container booted with systemd, which runs the center alone, reached from
+# the controller over the test network. Docker inside a container needs real Docker underneath. bin/setup
 # installs the roles and collections into .ansible.
 dependency:
   name: galaxy
@@ -16,6 +16,7 @@ ansible:
       ansible_playbook:
         - --diff
         - --inventory=${MOLECULE_SCENARIO_DIRECTORY}/inventory.yml
+        - --extra-vars=@${MOLECULE_PROJECT_DIRECTORY}/molecule/intervals.yml
   playbooks:
     create: ../default/create.yml
     prepare: prepare.yml
@@ -24,7 +25,7 @@ ansible:
     destroy: ../default/destroy.yml
 
 scenario:
-  name: center-tls
+  name: center-remote
   test_sequence:
     - destroy
     - create

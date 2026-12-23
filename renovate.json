@@ -11,9 +11,9 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "The center's images and the heartbeat image, pinned in defaults/main.yml",
+      "description": "The center's images and the heartbeat image, pinned in vars/main.yml",
       "managerFilePatterns": [
-        "/^defaults/main\\.yml$/"
+        "/^vars/main\\.yml$/"
       ],
       "matchStrings": [
         "monitoring_[a-z_]+_image: (?<depName>[a-z0-9./-]+):(?<currentValue>[A-Za-z0-9._-]+)"
@@ -24,7 +24,7 @@
       "customType": "regex",
       "description": "Alloy, read from Grafana's apt repository, which lags the GitHub releases",
       "managerFilePatterns": [
-        "/^defaults/main\\.yml$/"
+        "/^vars/main\\.yml$/"
       ],
       "matchStrings": [
         "monitoring_alloy_version: (?<currentValue>[0-9.]+)"
@@ -38,7 +38,7 @@
       "customType": "regex",
       "description": "The VictoriaLogs Grafana data source plugin",
       "managerFilePatterns": [
-        "/^defaults/main\\.yml$/"
+        "/^vars/main\\.yml$/"
       ],
       "matchStrings": [
         "monitoring_victorialogs_datasource_version: (?<currentValue>v[0-9.]+)"

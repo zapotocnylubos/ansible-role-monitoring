@@ -1,13 +1,11 @@
 ---
-# The center alone, with TLS from a private CA made in prepare on the controller, published on every address of its
-# host. `remote` is an agent that is never applied: it only gives the center a token to accept, which verify pushes
-# with over HTTPS from outside the host.
+# The center alone, published in the clear on every address of its host, as on a trusted LAN. `remote` is an agent that is
+# never applied: it only gives the center a token to accept, which verify pushes with from outside the host.
 all:
   vars:
-    molecule_network: monitoring-test-center-tls
+    molecule_network: monitoring-test-center-remote
     molecule_subnet: 10.89.101.0/24
     molecule_center_ip: 10.89.101.10
-    molecule_tls: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/tls"
   children:
     hosts_under_test:
       vars:
@@ -30,20 +28,24 @@ all:
           monitoring_grafana_admin_password: molecule-password-not-for-production
           monitoring_center_agents_group: fleet
           monitoring_center_bind_address: 0.0.0.0
-          monitoring_center_tls_cert: "{{ lookup('ansible.builtin.file', molecule_tls ~ '/' ~ (molecule_tls_name | default('server')) ~ '.crt') }}"
-          monitoring_center_tls_key: "{{ lookup('ansible.builtin.file', molecule_tls ~ '/' ~ (molecule_tls_name | default('server')) ~ '.key') }}"
+          monitoring_center_allow_plain_http: true
           monitoring_center_publish_internal: true
           # With a trailing slash, which the alerts' links leave out.
           monitoring_center_external_url: https://monitor.example.test/grafana/
-          monitoring_center_evaluation_interval: 10s
           # remote never sends node metrics, so HostDown fires for it once the center has run for a window.
           monitoring_center_absence_window: 1m
           # Above the test certificate's two days, as the README retunes an alert, so CertificateExpiring fires.
           monitoring_center_alert_overrides:
             CertificateExpiring:
               threshold: 3d
-          monitoring_uptime_interval: 10s
-          monitoring_agent_scrape_interval: 10s
+          # The server prepare runs on the host.
+          monitoring_uptime_checks:
+            - name: expiring
+              url: https://host.docker.internal:8443/
+              conditions:
+                - "[STATUS] == 200"
+              client:
+                insecure: true
         remote:
           monitoring_agent: true
           monitoring_agent_token: molecule-remote-token-not-for-production-0123

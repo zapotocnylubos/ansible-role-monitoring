@@ -219,6 +219,7 @@
       become: false
       ansible.builtin.command: >-
         ansible-playbook --inventory {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/inventory.yml
+        --extra-vars @{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/molecule/intervals.yml
         {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/../default/converge.yml --limit {{ inventory_hostname }}
         --extra-vars '{"monitoring_center_ingest_port": "", "monitoring_center_grafana_port": "",
         "monitoring_center_external_url": "https://grafana.example.test"}'

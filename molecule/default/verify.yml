@@ -627,6 +627,7 @@
       become: false
       ansible.builtin.command: >-
         ansible-playbook --inventory {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/inventory.yml
+        --extra-vars @{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/molecule/intervals.yml
         {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/converge.yml
         --limit {{ inventory_hostname }} --extra-vars monitoring_metrics_retention=12M
       changed_when: true
@@ -703,6 +704,7 @@
       become: false
       ansible.builtin.command: >-
         ansible-playbook --inventory {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/inventory.yml
+        --extra-vars @{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/molecule/intervals.yml
         {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/converge.yml
         --limit {{ inventory_hostname }} --extra-vars monitoring_metrics_retention=11M
       changed_when: true
@@ -775,6 +777,7 @@
       become: false
       ansible.builtin.command: >-
         ansible-playbook --inventory {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/inventory.yml
+        --extra-vars @{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/molecule/intervals.yml
         {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/converge.yml
         --limit {{ inventory_hostname }} --extra-vars monitoring_metrics_retention=10M
       register: verify_failed_dump
@@ -814,6 +817,7 @@
       become: false
       ansible.builtin.command: >-
         ansible-playbook --inventory {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/inventory.yml
+        --extra-vars @{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/molecule/intervals.yml
         {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/converge.yml
         --limit {{ inventory_hostname }} --extra-vars {{ rotated | to_json | quote }}
       changed_when: true

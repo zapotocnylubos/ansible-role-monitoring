@@ -1,4 +1,15 @@
 ---
+- name: Refuse options that no longer exist
+  vars:
+    found: "{{ query('ansible.builtin.varnames', '^(' ~ (_monitoring_removed_options | join('|')) ~ ')$') | sort }}"
+  ansible.builtin.assert:
+    that:
+      - found | length == 0
+    fail_msg: >-
+      Release 1.9.0 removed {{ found | join(', ') }}. Take them out of the inventory; what to do instead is under
+      1.9.0 in the role's CHANGELOG.
+    quiet: true
+
 - name: Refuse to both run and remove the agent
   ansible.builtin.assert:
     that:

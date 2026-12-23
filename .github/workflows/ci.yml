@@ -39,7 +39,7 @@ jobs:
         scenario:
           - default
           - agent-only
-          - center-tls
+          - center-remote
           - center-lite
           - center-sso
     steps:

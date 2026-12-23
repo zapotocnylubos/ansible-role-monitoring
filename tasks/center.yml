@@ -4,7 +4,7 @@
   ansible.builtin.assert:
     that:
       - monitoring_grafana_admin_password | length >= 12
-      - _monitoring_bind_is_loopback | bool or _monitoring_center_tls | bool or monitoring_center_allow_plain_http | bool
+      - _monitoring_bind_is_loopback | bool or monitoring_center_allow_plain_http | bool
       - not (_monitoring_email | bool) or (monitoring_smtp_host | length > 0 and monitoring_smtp_from | length > 0)
       - >-
         not (_monitoring_email | bool) or monitoring_smtp_require_tls | bool or monitoring_smtp_username | length == 0
@@ -16,7 +16,8 @@
         or 'GF_SERVER_ROOT_URL' in monitoring_grafana_environment
     fail_msg: >-
       With monitoring_center, monitoring_grafana_admin_password must have at least 12 characters; a non-loopback
-      monitoring_center_bind_address needs monitoring_center_tls_cert and _key, or monitoring_center_allow_plain_http;
+      monitoring_center_bind_address needs monitoring_center_allow_plain_http, since the center speaks plain HTTP: keep it
+      on 127.0.0.1 behind a proxy that serves HTTPS, or allow it on a network you trust;
       monitoring_alert_email_to needs monitoring_smtp_host and monitoring_smtp_from; monitoring_smtp_username needs
       monitoring_smtp_require_tls, or monitoring_smtp_port 465, so that its password never crosses in the clear;
       monitoring_center_ingest_port and monitoring_center_grafana_port are ports (1-65535) or empty; and an empty
@@ -133,6 +134,42 @@
       monitoring_center_rules files need distinct names, and no dashboard may go in the role's Monitoring folder.
     quiet: true
 
+# Before 1.9 the directory and the project's name were options. Deployed beside a center kept under others, this one would
+# start empty, or a second one would run on the same data. One under another name in another directory is known by its
+# vmauth, which carries the role's config_hash label.
+- name: Look for a center kept elsewhere
+  vars:
+    fields: '{{ "{{" }}.Label "com.docker.compose.%s"{{ "}}" }}'
+  ansible.builtin.command:
+    argv:
+      - docker
+      - ps
+      - --all
+      - --filter
+      - label=com.docker.compose.project
+      - --format
+      - "{{ fields % 'project' }} {{ fields % 'project.working_dir' }}|{{ fields % 'service' }}|{{ '{{' }}.Label \"config_hash\"{{ '}}' }}"
+  register: monitoring_center_projects
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Refuse to start beside a center kept elsewhere
+  vars:
+    here: "{{ _monitoring_center_project_name }} {{ _monitoring_center_dir }}"
+    elsewhere: >-
+      {{ monitoring_center_projects.stdout_lines | default([])
+         | select('match', '^(' ~ _monitoring_center_project_name ~ ' .*|.* ' ~ _monitoring_center_dir ~ '[|].*|.*[|]vmauth[|].+)$')
+         | map('regex_replace', '[|].*$', '') | unique | reject('equalto', here) | list }}
+  ansible.builtin.assert:
+    that:
+      - elsewhere | length == 0
+    fail_msg: >-
+      The center is the Compose project {{ _monitoring_center_project_name }} in {{ _monitoring_center_dir }}, but this
+      host has containers of (project, directory) {{ elsewhere | join('; ') }}. If that is this center, set up with
+      monitoring_center_dir or monitoring_center_project_name, move it first, as under 1.9.0 in the role's CHANGELOG.
+    quiet: true
+
 - name: Warn that alerts go nowhere
   when: not _monitoring_email | bool and monitoring_alert_webhooks | length == 0
   ansible.builtin.debug:
@@ -149,7 +186,7 @@
 
 - name: Create the center's directories
   ansible.builtin.file:
-    path: "{{ monitoring_center_dir }}/{{ item.path }}"
+    path: "{{ _monitoring_center_dir }}/{{ item.path }}"
     state: directory
     owner: "{{ item.owner | default('root') }}"
     group: "{{ item.owner | default('root') }}"
@@ -192,12 +229,12 @@
       owner: "{{ _monitoring_uid.gatus }}"
       mode: "0750"
   loop_control:
-    label: "{{ monitoring_center_dir }}/{{ item.path }}"
+    label: "{{ _monitoring_center_dir }}/{{ item.path }}"
 
 - name: Write Grafana's data sources
   ansible.builtin.template:
     src: grafana/datasources.yml.j2
-    dest: "{{ monitoring_center_dir }}/config/grafana/provisioning/datasources/monitoring.yml"
+    dest: "{{ _monitoring_center_dir }}/config/grafana/provisioning/datasources/monitoring.yml"
     owner: root
     group: root
     mode: "0644"
@@ -205,7 +242,7 @@
 - name: Write Grafana's dashboard provider
   ansible.builtin.template:
     src: grafana/dashboards.yml.j2
-    dest: "{{ monitoring_center_dir }}/config/grafana/provisioning/dashboards/monitoring.yml"
+    dest: "{{ _monitoring_center_dir }}/config/grafana/provisioning/dashboards/monitoring.yml"
     owner: root
     group: root
     mode: "0644"
@@ -222,7 +259,7 @@
       {%-   endif -%}
       {%- endfor -%}
       {{ board | combine({'panels': panels}) | to_nice_json(indent=2) }}
-    dest: "{{ monitoring_center_dir }}/config/grafana/dashboards/Monitoring/{{ item }}"
+    dest: "{{ _monitoring_center_dir }}/config/grafana/dashboards/Monitoring/{{ item }}"
     owner: root
     group: root
     mode: "0644"
@@ -230,7 +267,7 @@
 
 - name: Find the role's dashboards on the host
   ansible.builtin.find:
-    paths: "{{ monitoring_center_dir }}/config/grafana/dashboards/Monitoring"
+    paths: "{{ _monitoring_center_dir }}/config/grafana/dashboards/Monitoring"
     patterns: "*.json"
   register: monitoring_center_role_dashboards
 
@@ -241,11 +278,11 @@
   loop: >-
     {{ monitoring_center_role_dashboards.files | map(attribute='path') | map('basename')
        | difference(_monitoring_role_dashboards)
-       | map('regex_replace', '^', monitoring_center_dir ~ '/config/grafana/dashboards/Monitoring/') }}
+       | map('regex_replace', '^', _monitoring_center_dir ~ '/config/grafana/dashboards/Monitoring/') }}
 
 - name: Create the folders of the user's dashboards
   ansible.builtin.file:
-    path: "{{ monitoring_center_dir }}/config/grafana/dashboards/{{ item }}"
+    path: "{{ _monitoring_center_dir }}/config/grafana/dashboards/{{ item }}"
     state: directory
     owner: root
     group: root
@@ -255,7 +292,7 @@
 - name: Copy the user's dashboards
   ansible.builtin.copy:
     src: "{{ item.path }}"
-    dest: "{{ monitoring_center_dir }}/config/grafana/dashboards/{{ item.folder }}/{{ item.path | basename }}"
+    dest: "{{ _monitoring_center_dir }}/config/grafana/dashboards/{{ item.folder }}/{{ item.path | basename }}"
     owner: root
     group: root
     mode: "0644"
@@ -265,7 +302,7 @@
 
 - name: Find the user's dashboards on the host
   ansible.builtin.find:
-    paths: "{{ monitoring_center_dir }}/config/grafana/dashboards"
+    paths: "{{ _monitoring_center_dir }}/config/grafana/dashboards"
     patterns: "*.json"
     recurse: true
   register: monitoring_center_dashboard_files
@@ -276,14 +313,14 @@
     state: absent
   loop: >-
     {{ monitoring_center_dashboard_files.files | map(attribute='path')
-       | reject('match', '^' ~ (monitoring_center_dir ~ '/config/grafana/dashboards/Monitoring/') | regex_escape)
+       | reject('match', '^' ~ (_monitoring_center_dir ~ '/config/grafana/dashboards/Monitoring/') | regex_escape)
        | difference(_monitoring_user_dashboards
                     | map(attribute='destination') | list) }}
 
 - name: Write the scrape config of the center's own services
   ansible.builtin.template:
     src: victoriametrics/scrape.yml.j2
-    dest: "{{ monitoring_center_dir }}/config/victoriametrics/scrape.yml"
+    dest: "{{ _monitoring_center_dir }}/config/victoriametrics/scrape.yml"
     owner: root
     group: root
     mode: "0644"
@@ -291,7 +328,7 @@
 - name: Write the alert rules
   ansible.builtin.template:
     src: vmalert/{{ item }}.yml.j2
-    dest: "{{ monitoring_center_dir }}/config/vmalert/monitoring-{{ item }}.yml"
+    dest: "{{ _monitoring_center_dir }}/config/vmalert/monitoring-{{ item }}.yml"
     owner: root
     group: root
     mode: "0644"
@@ -302,7 +339,7 @@
 - name: Write the user's alert rules
   ansible.builtin.copy:
     src: "{{ item }}"
-    dest: "{{ monitoring_center_dir }}/config/vmalert/user-{{ item | basename | splitext | first }}.yml"
+    dest: "{{ _monitoring_center_dir }}/config/vmalert/user-{{ item | basename | splitext | first }}.yml"
     owner: root
     group: root
     mode: "0644"
@@ -310,7 +347,7 @@
 
 - name: Find the rule files on the host
   ansible.builtin.find:
-    paths: "{{ monitoring_center_dir }}/config/vmalert"
+    paths: "{{ _monitoring_center_dir }}/config/vmalert"
     patterns: user-*.yml
   register: monitoring_center_rule_files
 
@@ -322,7 +359,7 @@
     wanted: >-
       {%- set paths = [] -%}
       {%- for rule in monitoring_center_rules -%}
-      {%-   set _ = paths.append(monitoring_center_dir ~ '/config/vmalert/user-' ~ (rule | basename | splitext | first) ~ '.yml') -%}
+      {%-   set _ = paths.append(_monitoring_center_dir ~ '/config/vmalert/user-' ~ (rule | basename | splitext | first) ~ '.yml') -%}
       {%- endfor -%}
       {{ paths }}
   loop: "{{ monitoring_center_rule_files.files | map(attribute='path') | difference(wanted) }}"
@@ -331,7 +368,7 @@
   when: monitoring_logs | bool
   ansible.builtin.template:
     src: vmalert/heartbeats.yml.j2
-    dest: "{{ monitoring_center_dir }}/config/vmalert-logs/monitoring-heartbeats.yml"
+    dest: "{{ _monitoring_center_dir }}/config/vmalert-logs/monitoring-heartbeats.yml"
     owner: root
     group: root
     mode: "0644"
@@ -339,7 +376,7 @@
 - name: Write the notifications' templates
   ansible.builtin.copy:
     src: alertmanager/notifications.tmpl
-    dest: "{{ monitoring_center_dir }}/config/alertmanager/notifications.tmpl"
+    dest: "{{ _monitoring_center_dir }}/config/alertmanager/notifications.tmpl"
     owner: root
     group: root
     mode: "0644"
@@ -348,7 +385,7 @@
   when: monitoring_uptime | bool
   ansible.builtin.template:
     src: gatus/config.yml.j2
-    dest: "{{ monitoring_center_dir }}/config/gatus/config.yml"
+    dest: "{{ _monitoring_center_dir }}/config/gatus/config.yml"
     owner: root
     group: root
     mode: "0644"
@@ -356,7 +393,7 @@
 # Before 1.2.1 the file was config.yaml.
 - name: Remove the uptime checks' old file
   ansible.builtin.file:
-    path: "{{ monitoring_center_dir }}/config/gatus/config.yaml"
+    path: "{{ _monitoring_center_dir }}/config/gatus/config.yaml"
     state: absent
 
 # The compose_app role deploys the center: its secrets as root-only files, a dump of Grafana's and Alertmanager's data
@@ -367,14 +404,14 @@
 
 - name: Look for the secrets' old directory
   ansible.builtin.stat:
-    path: "{{ monitoring_center_dir }}/secrets"
+    path: "{{ _monitoring_center_dir }}/secrets"
   register: monitoring_center_old_secrets
 
 # Grafana's admin password marker moves too; without it the upgrade would reset a password changed in Grafana since.
 - name: Move the record of Grafana's admin password
   ansible.builtin.copy:
-    src: "{{ monitoring_center_dir }}/secrets/.grafana-admin-password-set"
-    dest: "{{ monitoring_center_dir }}/.grafana-admin-password-set"
+    src: "{{ _monitoring_center_dir }}/secrets/.grafana-admin-password-set"
+    dest: "{{ _monitoring_center_dir }}/.grafana-admin-password-set"
     remote_src: true
     force: false
     owner: root
@@ -389,7 +426,7 @@
 - name: Look for containers on the network of before 1.3
   ansible.builtin.shell: >-
     set -o pipefail;
-    docker ps --all --quiet --filter label=com.docker.compose.project={{ monitoring_center_project_name }}
+    docker ps --all --quiet --filter label=com.docker.compose.project={{ _monitoring_center_project_name }}
     | xargs --no-run-if-empty docker inspect --format '{{ '{{' }}.HostConfig.NetworkMode{{ '}}' }}'
   args:
     executable: /bin/bash
@@ -401,21 +438,15 @@
 - name: Render what the center is deployed with
   ansible.builtin.set_fact:
     monitoring_center_stack:
-      name: "{{ monitoring_center_project_name }}"
+      name: "{{ _monitoring_center_project_name }}"
       compose: "{{ role_path }}/templates/compose.yml.j2"
-      dir: "{{ monitoring_center_dir }}"
+      dir: "{{ _monitoring_center_dir }}"
       secrets: >-
         {{ {
              'vmauth-config.yml': lookup('ansible.builtin.template', 'vmauth.yml.j2'),
              'grafana-admin-password': monitoring_grafana_admin_password,
              'alertmanager.yml': lookup('ansible.builtin.template', 'alertmanager/alertmanager.yml.j2'),
            }
-           | combine({
-               'vmauth-tls.crt': monitoring_center_tls_cert,
-               'vmauth-tls.key': monitoring_center_tls_key,
-               'grafana-tls.crt': monitoring_center_tls_cert,
-               'grafana-tls.key': monitoring_center_tls_key,
-             } if _monitoring_center_tls | bool else {})
            | combine({'grafana-oidc-client-secret': monitoring_grafana_oidc.client_secret | default('')}
                      if _monitoring_grafana_oidc | bool else {}) }}
       # Grafana's settings and Alertmanager's silences; the metrics and logs are too large to dump on every change.
@@ -424,18 +455,18 @@
       # it start again, and only those: one stopped on purpose, as the README's rollback stops Grafana and Alertmanager
       # before it restores their data, stays stopped until compose_app starts it on its own image.
       dump: >-
-        dc() { docker compose --project-directory {{ monitoring_center_dir | quote }} "$@"; };
+        dc() { docker compose --project-directory {{ _monitoring_center_dir | quote }} "$@"; };
         running=$(dc ps --services --status running);
         trap '[ -z "$running" ] || dc start $running >&2 || true' EXIT;
         dc stop grafana alertmanager >&2;
-        tar -C {{ monitoring_center_dir | quote }}/data -c grafana alertmanager
+        tar -C {{ _monitoring_center_dir | quote }}/data -c grafana alertmanager
       # Published on every address only when monitoring_center_bind_address says so.
       public: >-
         {{ ['vmauth', 'grafana'] if monitoring_center_bind_address is match('^(|[0.]+|[0:\\[\\]]+)$') else [] }}
-      wait_timeout: "{{ monitoring_wait_timeout }}"
+      wait_timeout: "{{ _monitoring_wait_timeout }}"
       recreate: >-
         {{ 'always' if monitoring_center_old_secrets.stat.exists
-           or (monitoring_center_project_name ~ '_default') in monitoring_center_old_containers.stdout_lines
+           or (_monitoring_center_project_name ~ '_default') in monitoring_center_old_containers.stdout_lines
            else 'never' }}
   no_log: true
 
@@ -443,7 +474,7 @@
 # else's, which Compose would join with only a warning.
 - name: Look for a network of the stack's name
   ansible.builtin.command: >-
-    docker network inspect --format '{{ '{{' }}index .Labels "com.docker.compose.project"{{ '}}' }}' {{ monitoring_center_project_name }}
+    docker network inspect --format '{{ '{{' }}index .Labels "com.docker.compose.project"{{ '}}' }}' {{ _monitoring_center_project_name }}
   register: monitoring_center_network_found
   changed_when: false
   failed_when: false
@@ -452,9 +483,9 @@
 - name: Refuse a network that is not the stack's
   ansible.builtin.assert:
     that:
-      - monitoring_center_network_found.rc != 0 or monitoring_center_network_found.stdout == monitoring_center_project_name
+      - monitoring_center_network_found.rc != 0 or monitoring_center_network_found.stdout == _monitoring_center_project_name
     fail_msg: >-
-      A Docker network named {{ monitoring_center_project_name }} exists that Compose did not make for this stack. Rename or remove it
+      A Docker network named {{ _monitoring_center_project_name }} exists that Compose did not make for this stack. Rename or remove it
       first.
     quiet: true
 
@@ -470,9 +501,9 @@
 - name: Remove the network of before 1.3
   ansible.builtin.shell: |
     set -eu
-    old={{ monitoring_center_project_name }}_default
+    old={{ _monitoring_center_project_name }}_default
     ours=$(docker network ls --quiet --filter "name=^$old\$" \
-      --filter label=com.docker.compose.project={{ monitoring_center_project_name }} --filter label=com.docker.compose.network=default)
+      --filter label=com.docker.compose.project={{ _monitoring_center_project_name }} --filter label=com.docker.compose.network=default)
     [ -n "$ours" ] || exit 0
     [ -z "$(docker ps --all --quiet --filter network="$old")" ] || exit 0
     docker network rm "$old" >/dev/null
@@ -483,7 +514,7 @@
 
 - name: Remove the secrets' old directory
   ansible.builtin.file:
-    path: "{{ monitoring_center_dir }}/secrets"
+    path: "{{ _monitoring_center_dir }}/secrets"
     state: absent
 
 # VictoriaLogs' and Gatus' images have no shell for a health check of their own.
@@ -496,20 +527,20 @@
   block:
     - name: Wait until VictoriaLogs and Gatus answer
       ansible.builtin.command: >-
-        docker compose --project-directory {{ monitoring_center_dir }}
+        docker compose --project-directory {{ _monitoring_center_dir }}
         exec -T victoriametrics wget -qO- http://{{ item.name }}:{{ item.port }}/health
       loop: "{{ _monitoring_unchecked_services }}"
       loop_control:
         label: "{{ item.name }}"
       register: monitoring_center_health
       until: monitoring_center_health.rc == 0
-      retries: "{{ (monitoring_wait_timeout | int / 5) | int }}"
+      retries: "{{ (_monitoring_wait_timeout | int / 5) | int }}"
       delay: 5
       changed_when: false
   rescue:
     - name: Read the logs of the services that did not come up
       ansible.builtin.command: >-
-        docker compose --project-directory {{ monitoring_center_dir }} logs --no-color --tail 20
+        docker compose --project-directory {{ _monitoring_center_dir }} logs --no-color --tail 20
         {{ _monitoring_unchecked_services | map(attribute='name') | join(' ') }}
       register: monitoring_center_logs
       changed_when: false
@@ -523,7 +554,7 @@
 # in a root-only marker: a reset that failed is tried again on the next run.
 - name: Read which admin password Grafana last took
   ansible.builtin.slurp:
-    src: "{{ monitoring_center_dir }}/.grafana-admin-password-set"
+    src: "{{ _monitoring_center_dir }}/.grafana-admin-password-set"
   register: monitoring_grafana_password_marker
   failed_when: false
 
@@ -535,7 +566,7 @@
     - name: Reset Grafana's admin password
       ansible.builtin.command:
         cmd: >-
-          docker compose --project-directory {{ monitoring_center_dir }}
+          docker compose --project-directory {{ _monitoring_center_dir }}
           exec -T grafana grafana cli --homepath /usr/share/grafana admin reset-admin-password --password-from-stdin
         stdin: "{{ monitoring_grafana_admin_password }}"
         stdin_add_newline: false
@@ -555,7 +586,7 @@
     - name: Record that Grafana took it
       ansible.builtin.copy:
         content: "{{ _monitoring_grafana_password_marker }}"
-        dest: "{{ monitoring_center_dir }}/.grafana-admin-password-set"
+        dest: "{{ _monitoring_center_dir }}/.grafana-admin-password-set"
         owner: root
         group: root
         mode: "0600"
@@ -567,14 +598,14 @@
 - name: Keep Grafana's sign-ins to the listed people, in their roles
   when: _monitoring_grafana_oidc | bool
   vars:
-    grafana_api: "{{ _monitoring_grafana_scheme }}://{{ monitoring_grafana_address.stdout | default('') }}:3000/api"
+    grafana_api: "http://{{ monitoring_grafana_address.stdout | default('') }}:3000/api"
   block:
     - name: Find Grafana's address
       ansible.builtin.shell: >-
         set -o pipefail;
-        docker compose --project-directory {{ monitoring_center_dir }} ps --quiet grafana
+        docker compose --project-directory {{ _monitoring_center_dir }} ps --quiet grafana
         | xargs --no-run-if-empty docker inspect
-        --format '{{ '{{' }}(index .NetworkSettings.Networks "{{ monitoring_center_project_name }}").IPAddress{{ '}}' }}'
+        --format '{{ '{{' }}(index .NetworkSettings.Networks "{{ _monitoring_center_project_name }}").IPAddress{{ '}}' }}'
       args:
         executable: /bin/bash
       register: monitoring_grafana_address
@@ -588,7 +619,7 @@
         that:
           - monitoring_grafana_address.stdout | length > 0
         fail_msg: >-
-          Grafana's address on the {{ monitoring_center_project_name }} network was not found, so nobody taken off
+          Grafana's address on the {{ _monitoring_center_project_name }} network was not found, so nobody taken off
           monitoring_grafana_oidc's lists was signed out: {{ monitoring_grafana_address.stderr | default('') }}
         quiet: true
       when: not ansible_check_mode
@@ -599,7 +630,6 @@
         url_username: admin
         url_password: "{{ monitoring_grafana_admin_password }}"
         force_basic_auth: true
-        validate_certs: false
         status_code: "{{ [200, 401] if ansible_check_mode else [200] }}"
       register: monitoring_grafana_users
       check_mode: false
@@ -621,7 +651,6 @@
         url_username: admin
         url_password: "{{ monitoring_grafana_admin_password }}"
         force_basic_auth: true
-        validate_certs: false
       loop: "{{ wrong if monitoring_grafana_users.status | default(0) == 200 else [] }}"
       loop_control:
         label: "{{ item.login }}: {{ item.role }}"
@@ -641,7 +670,6 @@
         url_username: admin
         url_password: "{{ monitoring_grafana_admin_password }}"
         force_basic_auth: true
-        validate_certs: false
       loop: "{{ monitoring_grafana_sign_out }}"
       loop_control:
         label: "{{ item.login }}"

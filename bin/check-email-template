@@ -2,7 +2,7 @@
 """Checks that files/alertmanager/notifications.tmpl is Alertmanager's own mail but for the role's edits.
 
 The role's copy of Alertmanager's email.default.html changes only the button's text and the footer's link. This
-fetches the mail of the release pinned in defaults/main.yml, reverts the role's edits in its copy, and fails when the
+fetches the mail of the release pinned in vars/main.yml, reverts the role's edits in its copy, and fails when the
 two differ: an Alertmanager update that changes its mail needs the copy refreshed. CI runs it in the lint job.
 """
 import pathlib
@@ -34,10 +34,10 @@ def html_define(text, source):
 
 
 def main():
-    defaults = (ROOT / "defaults" / "main.yml").read_text()
-    match = re.search(r"^monitoring_alertmanager_image: prom/alertmanager:(\S+)$", defaults, re.M)
+    pins = (ROOT / "vars" / "main.yml").read_text()
+    match = re.search(r"^_monitoring_alertmanager_image: prom/alertmanager:(\S+)$", pins, re.M)
     if not match:
-        sys.exit("monitoring_alertmanager_image in defaults/main.yml names no prom/alertmanager tag")
+        sys.exit("_monitoring_alertmanager_image in vars/main.yml names no prom/alertmanager tag")
     tag = match.group(1)
 
     ours = html_define(OURS.read_text(), OURS.name)

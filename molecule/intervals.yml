@@ -1,0 +1,7 @@
+---
+# Alerts fire in seconds, not minutes: the role's own intervals, shortened with --extra-vars, the one way over a role's
+# vars. An apply from a verify.yml passes this file too, or it would change the center back.
+_monitoring_agent_scrape_interval: 10s
+_monitoring_uptime_interval: 10s
+_monitoring_center_evaluation_interval: 10s
+_monitoring_alertmanager_group_wait: 1s

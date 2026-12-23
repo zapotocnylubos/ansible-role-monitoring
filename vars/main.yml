@@ -1,4 +1,72 @@
 ---
+# Every version, pinned exactly; Renovate updates them here. The way back is the role's previous release.
+# Grafana's apt repository lags its GitHub releases, so a version of Alloy must be there before it is set here.
+_monitoring_alloy_version: 1.22.1
+_monitoring_agent_heartbeat_image: busybox:1.38.0
+_monitoring_victoriametrics_image: victoriametrics/victoria-metrics:v1.158.0
+_monitoring_victorialogs_image: victoriametrics/victoria-logs:v1.56.0
+_monitoring_vmauth_image: victoriametrics/vmauth:v1.158.0
+_monitoring_vmalert_image: victoriametrics/vmalert:v1.158.0
+_monitoring_alertmanager_image: prom/alertmanager:v0.35.1
+_monitoring_gatus_image: ghcr.io/twin/gatus:v5.38.0
+_monitoring_grafana_image: grafana/grafana:13.3.3
+_monitoring_victorialogs_datasource_version: v0.36.1
+
+# Where the center's stack lives, and its Compose project's name.
+_monitoring_center_dir: /srv/monitoring
+_monitoring_center_project_name: monitoring
+
+# How often things run; the tests shorten them. Alloy refuses a scrape interval under its timeout of 10 seconds.
+_monitoring_agent_scrape_interval: 30s
+_monitoring_uptime_interval: 1m
+_monitoring_center_evaluation_interval: 1m
+_monitoring_alertmanager_group_wait: 30s
+_monitoring_alertmanager_group_interval: 5m
+_monitoring_alertmanager_repeat_interval: 4h
+
+# The services whose memory does not grow with the fleet.
+_monitoring_vmauth_memory_limit: 128m
+_monitoring_vmalert_memory_limit: 256m
+_monitoring_alertmanager_memory_limit: 128m
+_monitoring_gatus_memory_limit: 64m
+
+# Logs Docker keeps on the host per container, and how many seconds to wait for the stack to be healthy.
+_monitoring_log_max_size: 10m
+_monitoring_log_max_file: 3
+_monitoring_wait_timeout: 300
+
+# The options 1.9 removed. One still set is refused: ignored, it could start a second center in another directory, or
+# serve in the clear what was served over TLS.
+_monitoring_removed_options:
+  - monitoring_alloy_version
+  - monitoring_agent_heartbeat_image
+  - monitoring_victoriametrics_image
+  - monitoring_victorialogs_image
+  - monitoring_vmauth_image
+  - monitoring_vmalert_image
+  - monitoring_alertmanager_image
+  - monitoring_gatus_image
+  - monitoring_grafana_image
+  - monitoring_victorialogs_datasource_version
+  - monitoring_agent_scrape_interval
+  - monitoring_uptime_interval
+  - monitoring_center_evaluation_interval
+  - monitoring_alertmanager_group_wait
+  - monitoring_alertmanager_group_interval
+  - monitoring_alertmanager_repeat_interval
+  - monitoring_center_dir
+  - monitoring_center_project_name
+  - monitoring_log_max_size
+  - monitoring_log_max_file
+  - monitoring_wait_timeout
+  - monitoring_vmauth_memory_limit
+  - monitoring_vmalert_memory_limit
+  - monitoring_alertmanager_memory_limit
+  - monitoring_gatus_memory_limit
+  - monitoring_backup_max_age
+  - monitoring_center_tls_cert
+  - monitoring_center_tls_key
+
 # The fleet, read from inventory through hostvars so that --limit cannot drop a host.
 # Role defaults are not visible through hostvars, hence every `default`.
 _monitoring_agents: >-
@@ -29,13 +97,12 @@ _monitoring_ingest_port: "{{ '' if monitoring_center_ingest_port in ['', none] e
 _monitoring_grafana_port: "{{ '' if monitoring_center_grafana_port in ['', none] else monitoring_center_grafana_port | string }}"
 
 _monitoring_bind_is_loopback: "{{ monitoring_center_bind_address in ['127.0.0.1', '::1', 'localhost'] }}"
-_monitoring_center_tls: "{{ (monitoring_center_tls_cert | length > 0) and (monitoring_center_tls_key | length > 0) }}"
 _monitoring_email: "{{ monitoring_alert_email_to | length > 0 }}"
 
 _monitoring_textfile_dir: /var/lib/monitoring/textfile
 
 # Which admin password Grafana took, salted with the host so the marker does not repeat across centers.
-_monitoring_grafana_password_marker: "{{ (inventory_hostname ~ ':' ~ monitoring_center_dir ~ ':' ~ monitoring_grafana_admin_password) | hash('sha256') }}"
+_monitoring_grafana_password_marker: "{{ (inventory_hostname ~ ':' ~ _monitoring_center_dir ~ ':' ~ monitoring_grafana_admin_password) | hash('sha256') }}"
 
 # The uid each center service runs as; its data and secrets are owned by it. Compose gets `uid:gid`, since a numeric
 # user without a group runs with group 0 and could not read its group-owned secrets.
@@ -64,14 +131,11 @@ _monitoring_ingest_route_logs:
     - /insert/loki/api/v1/push
 _monitoring_ingest_routes: "{{ [_monitoring_ingest_route_metrics] + ([_monitoring_ingest_route_logs] if monitoring_logs | bool else []) }}"
 
-_monitoring_grafana_scheme: "{{ 'https' if _monitoring_center_tls | bool else 'http' }}"
-# vmauth's -tls covers its internal port too, so with TLS every check of it speaks https.
-_monitoring_vmauth_internal_scheme: "{{ _monitoring_grafana_scheme }}"
 # Without a trailing slash: vmalert joins its links to it with one.
 _monitoring_external_url: >-
   {{ (monitoring_center_external_url if monitoring_center_external_url | length > 0
       else monitoring_grafana_environment.GF_SERVER_ROOT_URL | default(
-        _monitoring_grafana_scheme ~ '://' ~ monitoring_center_bind_address ~ ':' ~ _monitoring_grafana_port))
+        'http://' ~ monitoring_center_bind_address ~ ':' ~ _monitoring_grafana_port))
      | regex_replace('/+$', '') }}
 
 _monitoring_default_alert_names: "{{ (lookup('ansible.builtin.file', 'alerts.yml') | from_yaml).keys() | list }}"
@@ -79,7 +143,6 @@ _monitoring_default_alert_names: "{{ (lookup('ansible.builtin.file', 'alerts.yml
 # The default alerts with the user's overrides merged in.
 _monitoring_alerts: >-
   {{ lookup('ansible.builtin.file', 'alerts.yml') | from_yaml
-     | combine({'BackupMissed': {'threshold': monitoring_backup_max_age}}, recursive=true)
      | combine(monitoring_center_alert_overrides, recursive=true)
      | combine(dict(_monitoring_alerts_left_out | product([{'enabled': false}])), recursive=true) }}
 
@@ -98,9 +161,7 @@ _monitoring_config_hash:
   vmauth: "{{ lookup('ansible.builtin.template', 'vmauth.yml.j2') | hash('sha256') }}"
   grafana: >-
     {{ (lookup('ansible.builtin.template', 'grafana/datasources.yml.j2')
-        ~ monitoring_center_tls_cert ~ monitoring_center_tls_key
         ~ monitoring_grafana_oidc.client_secret | default('')) | hash('sha256') }}
-  tls: "{{ (monitoring_center_tls_cert ~ monitoring_center_tls_key) | hash('sha256') }}"
   victoriametrics: "{{ lookup('ansible.builtin.template', 'victoriametrics/scrape.yml.j2') | hash('sha256') }}"
   vmalert: >-
     {{ (lookup('ansible.builtin.template', 'vmalert/fleet.yml.j2')
@@ -148,13 +209,13 @@ _monitoring_alloy_repository_key_fingerprint: B53AE77BADB630A683046005963FA27710
 # domain has expired; DomainExpiring warns 30 days ahead from the metric.
 _monitoring_uptime_endpoints: >-
   {%- set endpoints = [
-        {'name': 'grafana', 'group': 'monitoring-center', 'url': _monitoring_grafana_scheme ~ '://grafana:3000/api/health',
-         'interval': monitoring_uptime_interval, 'conditions': ['[STATUS] == 200'], 'client': {'insecure': true}},
-        {'name': 'ingest', 'group': 'monitoring-center', 'url': _monitoring_vmauth_internal_scheme ~ '://vmauth:8426/health',
-         'interval': monitoring_uptime_interval, 'conditions': ['[STATUS] == 200'], 'client': {'insecure': true}},
+        {'name': 'grafana', 'group': 'monitoring-center', 'url': 'http://grafana:3000/api/health',
+         'interval': _monitoring_uptime_interval, 'conditions': ['[STATUS] == 200']},
+        {'name': 'ingest', 'group': 'monitoring-center', 'url': 'http://vmauth:8426/health',
+         'interval': _monitoring_uptime_interval, 'conditions': ['[STATUS] == 200']},
       ] -%}
   {%- for check in monitoring_uptime_checks -%}
-  {%-   set _ = endpoints.append({'group': 'uptime', 'interval': monitoring_uptime_interval} | combine(check)) -%}
+  {%-   set _ = endpoints.append({'group': 'uptime', 'interval': _monitoring_uptime_interval} | combine(check)) -%}
   {%- endfor -%}
   {%- for domain in monitoring_domains -%}
   {%-   set _ = endpoints.append({'name': 'domain ' ~ domain, 'group': 'domains', 'url': 'https://' ~ domain,
@@ -167,7 +228,7 @@ _monitoring_user_dashboards: >-
   {%- set boards = [] -%}
   {%- for item in monitoring_center_dashboards -%}
   {%-   set board = {'path': item, 'folder': 'Projects'} if item is string else ({'folder': 'Projects'} | combine(item)) -%}
-  {%-   set _ = boards.append(board | combine({'destination': monitoring_center_dir ~ '/config/grafana/dashboards/'
+  {%-   set _ = boards.append(board | combine({'destination': _monitoring_center_dir ~ '/config/grafana/dashboards/'
                                                 ~ board.folder ~ '/' ~ (board.path | basename)})) -%}
   {%- endfor -%}
   {{ boards }}

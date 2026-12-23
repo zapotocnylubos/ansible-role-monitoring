@@ -16,6 +16,7 @@ ansible:
       ansible_playbook:
         - --diff
         - --inventory=${MOLECULE_SCENARIO_DIRECTORY}/inventory.yml
+        - --extra-vars=@${MOLECULE_PROJECT_DIRECTORY}/molecule/intervals.yml
   playbooks:
     create: ../default/create.yml
     prepare: prepare.yml

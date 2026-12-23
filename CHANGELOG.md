@@ -1,5 +1,44 @@
 # Changelog
 
+## 1.9.0 (2026-12-23)
+
+Fewer options: 28 are gone, most of them never worth changing. An inventory that sets one is refused before anything
+changes, with its name; take it out. What it did is fixed at its former default, or done another way:
+
+- **TLS:** `monitoring_center_tls_cert`, `monitoring_center_tls_key`. The center speaks plain HTTP: a proxy in front
+  serves HTTPS, as the README's HTTPS recipe shows, with your certificate or its own. In the same change:
+  - set `monitoring_center_bind_address` back to `127.0.0.1` and take out `monitoring_center_allow_plain_http`, or
+    Grafana's sign-in and the agents' tokens cross in the clear;
+  - point `monitoring_center_url` and `monitoring_center_external_url` at the proxy, and with `monitoring_grafana_oidc`
+    allow the new address at the issuer;
+  - take out `monitoring_center_ca_cert`, unless that CA signs the proxy's certificate too: agents trust it alone;
+  - add uptime checks of the proxy's names, as in the recipe: the center no longer sees its own certificate expire.
+
+  Agents cannot push until their URL answers again: metrics wait on the agent, logs only for minutes.
+- **The center's place:** `monitoring_center_dir`, `monitoring_center_project_name`. It is `/srv/monitoring`, in the
+  project `monitoring`; a center found elsewhere on the host is refused. Move it before upgrading, with `/srv/monitoring`
+  not there yet: `docker compose down` in its directory, after detaching a proxy that joined its network; move the
+  directory to `/srv/monitoring`; take both options out; and apply the previous release. Grafana's admin password is
+  then the inventory's again. A proxy joins the network `monitoring` and reaches `monitoring-grafana-1` and
+  `monitoring-vmauth-1`. After another project name, delete `/etc/compose-app/<old name>`, which holds secrets, and
+  `/var/backups/compose-app/<old name>`.
+- **BackupMissed's age:** `monitoring_backup_max_age` is now `monitoring_center_alert_overrides: {BackupMissed:
+  {threshold: 26h}}`.
+- **Versions:** `monitoring_alloy_version`, `monitoring_agent_heartbeat_image`,
+  `monitoring_victorialogs_datasource_version`, and `monitoring_<service>_image` for `victoriametrics`,
+  `victorialogs`, `vmauth`, `vmalert`, `alertmanager`, `gatus` and `grafana`. The role pins a set tested together; the
+  way back is its previous release.
+- **Intervals:** `monitoring_agent_scrape_interval` (30s), `monitoring_uptime_interval` (1m; a check's own `interval`
+  still counts), `monitoring_center_evaluation_interval` (1m), `monitoring_alertmanager_group_wait` (30s),
+  `monitoring_alertmanager_group_interval` (5m) and `monitoring_alertmanager_repeat_interval` (4h).
+- **Limits:** `monitoring_vmauth_memory_limit` (128m), `monitoring_vmalert_memory_limit` (256m),
+  `monitoring_alertmanager_memory_limit` (128m), `monitoring_gatus_memory_limit` (64m), `monitoring_log_max_size`
+  (10m), `monitoring_log_max_file` (3) and `monitoring_wait_timeout` (300).
+
+On a center that set none of them, the upgrade dumps Grafana's and Alertmanager's data, stopping both for some 10 to
+30 seconds, and recreates vmauth, Gatus and Alertmanager once, for seconds; agents send again what was refused
+meanwhile. Agents do not change.
+
 ## 1.8.0 (2026-12-21)
 
 - `monitoring_grafana_oidc`: Grafana signs people in through an OpenID Connect issuer, next to the local admin. Only

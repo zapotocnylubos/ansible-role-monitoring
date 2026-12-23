@@ -21,9 +21,9 @@ route:
   group_by:
     - alertname
     - host
-  group_wait: {{ monitoring_alertmanager_group_wait }}
-  group_interval: {{ monitoring_alertmanager_group_interval }}
-  repeat_interval: {{ monitoring_alertmanager_repeat_interval }}
+  group_wait: {{ _monitoring_alertmanager_group_wait }}
+  group_interval: {{ _monitoring_alertmanager_group_interval }}
+  repeat_interval: {{ _monitoring_alertmanager_repeat_interval }}
   routes:
     # Pinged every minute; when the pings stop, the outside check alerts. Each flush every group_interval sends again
     # only when the last ping is older than repeat_interval, and the last one went out just after the flush before:

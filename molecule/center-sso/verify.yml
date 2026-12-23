@@ -33,7 +33,7 @@
 
     - name: Start the test issuer
       ansible.builtin.command: >-
-        docker run --detach --name monitoring-test-dex --network {{ monitoring_center_project_name | default('monitoring') }}
+        docker run --detach --name monitoring-test-dex --network monitoring
         --publish 127.0.0.1:5556:5556 --volume /srv/test-dex:/etc/test-dex:ro
         --entrypoint dex ghcr.io/dexidp/dex:v2.45.1 serve /etc/test-dex/config.yml
       changed_when: true

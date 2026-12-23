@@ -1,7 +1,7 @@
 {{/*
   Alertmanager's web address is Grafana's, where its alerts and silences are shown, so each link of a notification
   leads there: to the alert groups of the Alertmanager data source, named Alertmanager in Grafana. The mail is
-  Alertmanager's own (template/email.tmpl of the release in defaults/main.yml), but for its button, View in Grafana,
+  Alertmanager's own (template/email.tmpl of the release in vars/main.yml), but for its button, View in Grafana,
   and its footer, which link to that page instead of Alertmanager's own UI and Grafana's start page.
 */}}
 {{ define "__alertmanagerURL" }}{{ .ExternalURL }}/alerting/groups?alertmanager=Alertmanager{{ end }}

@@ -37,11 +37,6 @@ all:
               url: http://127.0.0.1:8428/metrics
           monitoring_labels:
             environment: molecule
-          # Alerts fire in seconds, not minutes.
-          monitoring_center_evaluation_interval: 10s
-          monitoring_alertmanager_group_wait: 1s
-          monitoring_uptime_interval: 10s
-          monitoring_agent_scrape_interval: 10s
           # Short enough for verify to wait past it, long enough for the heartbeat of every minute to arrive in it.
           monitoring_center_absence_window: 3m
           # The stub webhook beside the host.

@@ -29,19 +29,13 @@ monitoring_agent_token: ""
 # A PEM CA certificate the agent trusts for the center's TLS, for a private CA. Empty uses the system's.
 monitoring_center_ca_cert: ""
 
-# Grafana Alloy, pinned exactly with an apt preference. Grafana's apt repository lags its GitHub releases, so a
-# version must be there before it is set here; Renovate reads it from that repository.
-monitoring_alloy_version: 1.22.1
-
 # Local Prometheus endpoints to scrape, as [{name, url}], e.g. {name: shop, url: http://127.0.0.1:9100/metrics}.
 monitoring_agent_scrape_targets: []
-monitoring_agent_scrape_interval: 30s
 # Collect container metrics and logs. Detected from the Docker socket when left empty.
 monitoring_agent_docker: ""
 # Write a heartbeat line to every log input each minute, so a quiet host is told apart from a broken one. Only with
 # monitoring_logs.
 monitoring_agent_heartbeat: true
-monitoring_agent_heartbeat_image: busybox:1.38.0
 # Packages left out of unattended upgrades whose waiting upgrades are reported. Shell patterns.
 monitoring_agent_watched_packages:
   - docker-ce
@@ -55,25 +49,18 @@ monitoring_agent_memory_max: 512M
 
 # --- Center ---------------------------------------------------------------------------------------
 
-# Where the stack lives on the host, and its Compose project name.
-monitoring_center_dir: /srv/monitoring
-monitoring_center_project_name: monitoring
-
 # The agents are every host of this group with monitoring_agent true.
 monitoring_center_agents_group: all
 
 # Published ports. Docker publishes past a host firewall, so the default is loopback;
-# reach the center on a trusted LAN, with TLS, or through your own proxy or VPN. See the README.
+# reach the center on a trusted LAN, or through your own proxy or VPN. See the README.
 # An empty port is not published, for a proxy that reaches the service over the stack's network; an empty
 # monitoring_center_grafana_port needs monitoring_center_external_url.
 monitoring_center_bind_address: 127.0.0.1
 monitoring_center_ingest_port: 8427
 monitoring_center_grafana_port: 3000
-# A non-loopback bind address without TLS is refused unless this is true (a small setup on a trusted LAN).
+# The center speaks plain HTTP, so a non-loopback bind address is refused unless this is true (a trusted LAN or a VPN).
 monitoring_center_allow_plain_http: false
-# PEM certificate and key for vmauth and Grafana. Empty serves plain HTTP.
-monitoring_center_tls_cert: ""
-monitoring_center_tls_key: ""
 # The address people open Grafana at, linked from alerts. Empty uses the bind address and port.
 monitoring_center_external_url: ""
 # Publish the internal services' UIs on 127.0.0.1, for debugging.
@@ -126,49 +113,23 @@ monitoring_center_deadman_url: ""
 monitoring_uptime: true
 # Gatus endpoints, as Gatus writes them (name, url, conditions, ...). The center's own ports are always checked.
 monitoring_uptime_checks: []
-monitoring_uptime_interval: 1m
 # Apex domains whose registration expiry is watched.
 monitoring_domains: []
 
 # Rules.
-monitoring_backup_max_age: 26h
 # How long a host may send no metrics, or no journal heartbeat, before HostDown or HeartbeatMissing.
 monitoring_center_absence_window: 5m
-monitoring_center_evaluation_interval: 1m
 # Per default alert: {AlertName: {enabled: false}} or {AlertName: {for: 10m, threshold: 85}}.
 monitoring_center_alert_overrides: {}
 # Extra vmalert rule files and Grafana dashboard JSON files, paths on the controller.
 monitoring_center_rules: []
 monitoring_center_dashboards: []
-# Alertmanager's grouping.
-monitoring_alertmanager_group_wait: 30s
-monitoring_alertmanager_group_interval: 5m
-monitoring_alertmanager_repeat_interval: 4h
-
-# Images, pinned exactly.
-monitoring_victoriametrics_image: victoriametrics/victoria-metrics:v1.158.0
-monitoring_victorialogs_image: victoriametrics/victoria-logs:v1.56.0
-monitoring_vmauth_image: victoriametrics/vmauth:v1.158.0
-monitoring_vmalert_image: victoriametrics/vmalert:v1.158.0
-monitoring_alertmanager_image: prom/alertmanager:v0.35.1
-monitoring_gatus_image: ghcr.io/twin/gatus:v5.38.0
-monitoring_grafana_image: grafana/grafana:13.3.3
-monitoring_victorialogs_datasource_version: v0.36.1
 
 # Grafana. The VictoriaLogs plugin is downloaded from grafana.com when Grafana starts.
 # Extra GF_* settings, e.g. {GF_SERVER_ROOT_URL: https://grafana.example.com}.
 monitoring_grafana_environment: {}
 
-# Memory limits per service.
+# Memory limits of the services that grow with the fleet.
 monitoring_victoriametrics_memory_limit: 1g
 monitoring_victorialogs_memory_limit: 1g
-monitoring_vmauth_memory_limit: 128m
-monitoring_vmalert_memory_limit: 256m
-monitoring_alertmanager_memory_limit: 128m
-monitoring_gatus_memory_limit: 64m
 monitoring_grafana_memory_limit: 512m
-
-# Logs Docker keeps on the host per container, and how long to wait for the stack to be healthy.
-monitoring_log_max_size: 10m
-monitoring_log_max_file: 3
-monitoring_wait_timeout: 300

@@ -1,0 +1,22 @@
+---
+- name: Install Docker
+  ansible.builtin.import_playbook: ../default/prepare.yml
+
+- name: Serve a certificate about to expire
+  hosts: hosts_under_test
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Install openssl
+      ansible.builtin.apt:
+        name: openssl
+        install_recommends: false
+
+    - name: Run an HTTPS server with a certificate of two days
+      ansible.builtin.shell: |
+        set -eu
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \
+          -subj /CN=expiring.example.test -keyout /root/expiring.key -out /root/expiring.crt
+        systemd-run --unit molecule-https openssl s_server -accept 8443 -www -key /root/expiring.key -cert /root/expiring.crt
+      args:
+        creates: /root/expiring.crt

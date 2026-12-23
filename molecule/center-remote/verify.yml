@@ -1,0 +1,146 @@
+---
+- name: Verify
+  hosts: hosts_under_test
+  become: true
+  gather_facts: false
+  vars:
+    center_dir: /srv/monitoring
+    in_center: docker compose --project-directory {{ center_dir }} exec -T victoriametrics wget -qO-
+  tasks:
+    - name: List the center's containers
+      ansible.builtin.command: docker compose --project-directory {{ center_dir }} ps --all --format json
+      register: verify_ps
+      changed_when: false
+
+    - name: Every service is running, and healthy where it has a health check
+      vars:
+        containers: "{{ verify_ps.stdout_lines | map('from_json') | list }}"
+      ansible.builtin.assert:
+        that:
+          - containers | selectattr('State', 'equalto', 'running') | list | length == 8
+          - containers | selectattr('Health', 'equalto', 'healthy') | list | length == 6
+        fail_msg: "{{ containers | items2dict(key_name='Service', value_name='Status') | to_json }}"
+
+    - name: Grafana answers from outside the host
+      delegate_to: localhost
+      become: false
+      ansible.builtin.uri:
+        url: http://{{ molecule_center_ip }}:3000/api/health
+
+    - name: An agent's token pushes from outside the host
+      delegate_to: localhost
+      become: false
+      ansible.builtin.uri:
+        url: http://{{ molecule_center_ip }}:8427/api/v1/import/prometheus
+        method: POST
+        body: molecule_remote_probe 1
+        headers:
+          Authorization: Bearer molecule-remote-token-not-for-production-0123
+        status_code: 204
+
+    - name: The push is stored under the agent's label
+      ansible.builtin.command: "{{ in_center }} 'http://127.0.0.1:8428/api/v1/export?match[]=molecule_remote_probe'"
+      register: verify_remote_probe
+      until: verify_remote_probe.stdout is search('"host":"remote"')
+      retries: 10
+      delay: 2
+      changed_when: false
+
+    - name: Gatus finds the center's own Grafana and ingest port up
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8080/api/v1/endpoints/statuses
+        return_content: true
+      register: verify_uptime
+      until: >-
+        verify_uptime.json | selectattr('group', 'equalto', 'monitoring-center') | selectattr('results', 'defined')
+        | map(attribute='results') | map('last') | selectattr('success') | list | length == 2
+      retries: 20
+      delay: 3
+
+    - name: CertificateExpiring fires for the check, its threshold above the certificate's lifetime
+      ansible.builtin.command: "{{ in_center }} 'http://alertmanager:9093/api/v2/alerts?active=true'"
+      register: verify_cert_alerts
+      until: >-
+        verify_cert_alerts.rc == 0
+        and verify_cert_alerts.stdout | from_json | selectattr('labels.alertname', 'equalto', 'CertificateExpiring')
+        | map(attribute='labels.name') | list == ['expiring']
+      retries: 20
+      delay: 5
+      changed_when: false
+
+    - name: Alertmanager answers at / although its external URL has a path
+      ansible.builtin.uri:
+        url: http://127.0.0.1:9093/-/healthy
+
+    - name: HostDown fires for the host that never sends node metrics
+      ansible.builtin.command: "{{ in_center }} 'http://alertmanager:9093/api/v2/alerts?active=true'"
+      register: verify_alerts
+      until: >-
+        verify_alerts.stdout | from_json | selectattr('labels.alertname', 'equalto', 'HostDown')
+        | map(attribute='labels.host') | list == ['remote']
+      retries: 40
+      delay: 5
+      changed_when: false
+
+    - name: The alert's link keeps the external URL's path
+      vars:
+        source: >-
+          {{ (verify_alerts.stdout | from_json | selectattr('labels.alertname', 'equalto', 'HostDown') | first).generatorURL }}
+      ansible.builtin.assert:
+        that:
+          - source is match('https://monitor\\.example\\.test/grafana/explore\\?schemaVersion=1&panes=')
+        fail_msg: "{{ source }}"
+        quiet: true
+
+- name: Verify refusals
+  hosts: hosts_under_test
+  gather_facts: false
+  tasks:
+    - name: Refuse what would serve in the clear unasked, and options 1.9 removed
+      delegate_to: localhost
+      ansible.builtin.command: >-
+        ansible-playbook --inventory {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/inventory.yml
+        {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/../default/converge.yml
+        --limit {{ inventory_hostname }} --extra-vars {{ item.change | to_json | quote }}
+      loop:
+        - change:
+            monitoring_center_allow_plain_http: false
+          message: needs monitoring_center_allow_plain_http
+        - change:
+            monitoring_center_tls_cert: certificate
+          message: removed monitoring_center_tls_cert.
+        - change:
+            monitoring_center_dir: /opt/monitoring
+          message: removed monitoring_center_dir.
+      loop_control:
+        label: "{{ item.message }}"
+      register: verify_refused
+      changed_when: false
+      failed_when: >-
+        verify_refused.rc == 0 or item.message not in verify_refused.stdout ~ verify_refused.stderr
+        or 'changed=0' not in verify_refused.stdout
+
+    # As the containers of centers set up before 1.9 with monitoring_center_dir, and with monitoring_center_project_name too.
+    - name: Leave containers of a center kept elsewhere
+      become: true
+      ansible.builtin.shell: >-
+        docker create --label com.docker.compose.project={{ item }} --label com.docker.compose.project.working_dir=/opt/{{ item }}
+        --label com.docker.compose.service=vmauth --label config_hash=molecule
+        "$(docker inspect --format '{{ '{{' }}.Image{{ '}}' }}' monitoring-gatus-1)"
+      loop:
+        - monitoring
+        - watch
+      changed_when: true
+
+    - name: Refuse to start beside a center kept elsewhere
+      delegate_to: localhost
+      ansible.builtin.command: >-
+        ansible-playbook --inventory {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/inventory.yml
+        {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/../default/converge.yml
+        --limit {{ inventory_hostname }}
+      register: verify_elsewhere
+      changed_when: false
+      failed_when: >-
+        verify_elsewhere.rc == 0 or 'monitoring /opt/monitoring' not in verify_elsewhere.stdout ~ verify_elsewhere.stderr
+        or 'watch /opt/watch' not in verify_elsewhere.stdout ~ verify_elsewhere.stderr
+        or 'changed=0' not in verify_elsewhere.stdout

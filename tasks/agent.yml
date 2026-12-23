@@ -6,13 +6,11 @@
       - monitoring_center_url is match('^https?://')
       - (monitoring_agent_token | length >= 32) if monitoring_agent_token | length > 0 else (monitoring_token_secret | length >= 32)
       - monitoring_host_label is match('^[A-Za-z0-9][A-Za-z0-9._-]*$')
-      - monitoring_agent_scrape_interval is match('^([1-9][0-9]+s|[1-9][0-9]*m)$')
       - monitoring_labels.keys() | reject('match', '^[a-zA-Z_][a-zA-Z0-9_]*$') | list | length == 0
     fail_msg: >-
       With monitoring_agent, monitoring_center_url must be an http(s) URL; monitoring_token_secret (or this host's own
-      monitoring_agent_token) must have at least 32 characters; monitoring_host_label may hold only letters, digits, dots, dashes and underscores; the keys of
-      monitoring_labels must be label names (letters, digits, underscores); and monitoring_agent_scrape_interval must
-      be 10s or longer, in seconds or minutes, since Alloy refuses a scrape timeout longer than the interval.
+      monitoring_agent_token) must have at least 32 characters; monitoring_host_label may hold only letters, digits, dots, dashes and underscores; and the keys
+      of monitoring_labels must be label names (letters, digits, underscores).
     quiet: true
 
 - name: Find out whether the host runs Docker
@@ -53,7 +51,7 @@
     content: |
       # Written by the monitoring role.
       Package: alloy
-      Pin: version {{ monitoring_alloy_version }}-*
+      Pin: version {{ _monitoring_alloy_version }}-*
       Pin-Priority: 1001
     dest: /etc/apt/preferences.d/alloy
     owner: root
@@ -63,7 +61,7 @@
 - name: Install Alloy
   when: not _monitoring_alloy_missing | bool
   ansible.builtin.apt:
-    name: alloy={{ monitoring_alloy_version }}-*
+    name: alloy={{ _monitoring_alloy_version }}-*
     update_cache: true
     # A new repository is read at once; otherwise a cache up to an hour old is enough.
     cache_valid_time: "{{ 0 if monitoring_grafana_repository is changed else 3600 }}"

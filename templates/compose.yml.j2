@@ -1,5 +1,5 @@
 # {{ ansible_managed }}
-name: {{ monitoring_center_project_name }}
+name: {{ _monitoring_center_project_name }}
 
 x-hardening: &hardening
   restart: unless-stopped
@@ -11,13 +11,13 @@ x-hardening: &hardening
   logging:
     driver: json-file
     options:
-      max-size: {{ monitoring_log_max_size }}
-      max-file: "{{ monitoring_log_max_file }}"
+      max-size: {{ _monitoring_log_max_size }}
+      max-file: "{{ _monitoring_log_max_file }}"
 
 services:
   victoriametrics:
     <<: *hardening
-    image: {{ monitoring_victoriametrics_image }}
+    image: {{ _monitoring_victoriametrics_image }}
     user: "{{ _monitoring_uid.victoriametrics }}:{{ _monitoring_uid.victoriametrics }}"
     labels:
       config_hash: "{{ _monitoring_config_hash.victoriametrics }}"
@@ -55,7 +55,7 @@ services:
   # The image has no shell or wget, so the role checks its /health from the victoriametrics container.
   victorialogs:
     <<: *hardening
-    image: {{ monitoring_victorialogs_image }}
+    image: {{ _monitoring_victorialogs_image }}
     user: "{{ _monitoring_uid.victorialogs }}:{{ _monitoring_uid.victorialogs }}"
     command:
       - -storageDataPath=/storage
@@ -77,25 +77,16 @@ services:
   # The only way in for agents. /health and /metrics are on the internal port, which is not published.
   vmauth:
     <<: *hardening
-    image: {{ monitoring_vmauth_image }}
+    image: {{ _monitoring_vmauth_image }}
     user: "{{ _monitoring_uid.vmauth }}:{{ _monitoring_uid.vmauth }}"
     labels:
-      config_hash: "{{ _monitoring_config_hash.vmauth }}-{{ _monitoring_config_hash.tls }}"
+      config_hash: "{{ _monitoring_config_hash.vmauth }}"
     command:
       - -auth.config=/run/secrets/vmauth-config
       - -httpListenAddr=:8427
       - -httpInternalListenAddr=:8426
-{% if _monitoring_center_tls %}
-      - -tls
-      - -tlsCertFile=/run/secrets/vmauth-tls-cert
-      - -tlsKeyFile=/run/secrets/vmauth-tls-key
-{% endif %}
     secrets:
       - vmauth-config
-{% if _monitoring_center_tls %}
-      - vmauth-tls-cert
-      - vmauth-tls-key
-{% endif %}
 {% if _monitoring_ingest_port | length > 0 %}
     ports:
       - "{{ monitoring_center_bind_address }}:{{ _monitoring_ingest_port }}:8427"
@@ -105,10 +96,7 @@ services:
         - CMD
         - wget
         - -qO-
-{% if _monitoring_center_tls %}
-        - --no-check-certificate
-{% endif %}
-        - {{ _monitoring_vmauth_internal_scheme }}://127.0.0.1:8426/health
+        - http://127.0.0.1:8426/health
       interval: 10s
       timeout: 5s
       retries: 6
@@ -123,12 +111,12 @@ services:
     deploy:
       resources:
         limits:
-          memory: {{ monitoring_vmauth_memory_limit }}
+          memory: {{ _monitoring_vmauth_memory_limit }}
 
   # Evaluates every alert. Its state is written to VictoriaMetrics and read back, so a restart keeps each `for`.
   vmalert:
     <<: *hardening
-    image: {{ monitoring_vmalert_image }}
+    image: {{ _monitoring_vmalert_image }}
     user: "{{ _monitoring_uid.vmalert }}:{{ _monitoring_uid.vmalert }}"
     labels:
       config_hash: "{{ _monitoring_config_hash.vmalert }}"
@@ -138,7 +126,7 @@ services:
       - -remoteRead.url=http://victoriametrics:8428
       - -notifier.url=http://alertmanager:9093
       - -rule=/etc/vmalert/rules/*.yml
-      - -evaluationInterval={{ monitoring_center_evaluation_interval }}
+      - -evaluationInterval={{ _monitoring_center_evaluation_interval }}
       - -external.url={{ _monitoring_external_url }}
       # An alert links to Grafana's Explore: its expression from an hour before it became active, the JSON percent-encoded
       # so that no mail or chat cuts the link short.
@@ -169,14 +157,14 @@ services:
     deploy:
       resources:
         limits:
-          memory: {{ monitoring_vmalert_memory_limit }}
+          memory: {{ _monitoring_vmalert_memory_limit }}
 
 {% if monitoring_logs %}
   # vmalert takes one data source, so this second one only records each host's heartbeat lines from VictoriaLogs
   # into VictoriaMetrics, where the first alerts on them.
   vmalert-logs:
     <<: *hardening
-    image: {{ monitoring_vmalert_image }}
+    image: {{ _monitoring_vmalert_image }}
     user: "{{ _monitoring_uid.vmalert }}:{{ _monitoring_uid.vmalert }}"
     labels:
       config_hash: "{{ _monitoring_config_hash.vmalert_logs }}"
@@ -185,7 +173,7 @@ services:
       - -remoteWrite.url=http://victoriametrics:8428
       - -rule=/etc/vmalert/rules/*.yml
       - -rule.defaultRuleType=vlogs
-      - -evaluationInterval={{ monitoring_center_evaluation_interval }}
+      - -evaluationInterval={{ _monitoring_center_evaluation_interval }}
     volumes:
       - ./config/vmalert-logs:/etc/vmalert/rules:ro
     healthcheck:
@@ -206,12 +194,12 @@ services:
     deploy:
       resources:
         limits:
-          memory: {{ monitoring_vmalert_memory_limit }}
+          memory: {{ _monitoring_vmalert_memory_limit }}
 
 {% endif %}
   alertmanager:
     <<: *hardening
-    image: {{ monitoring_alertmanager_image }}
+    image: {{ _monitoring_alertmanager_image }}
     user: "{{ _monitoring_uid.alertmanager }}:{{ _monitoring_uid.alertmanager }}"
     labels:
       config_hash: "{{ _monitoring_config_hash.alertmanager }}"
@@ -246,13 +234,13 @@ services:
     deploy:
       resources:
         limits:
-          memory: {{ monitoring_alertmanager_memory_limit }}
+          memory: {{ _monitoring_alertmanager_memory_limit }}
 
 {% if monitoring_uptime %}
   # Built from scratch, so it has no health check of its own; the role waits for its /health instead.
   gatus:
     <<: *hardening
-    image: {{ monitoring_gatus_image }}
+    image: {{ _monitoring_gatus_image }}
     user: "{{ _monitoring_uid.gatus }}:{{ _monitoring_uid.gatus }}"
     labels:
       config_hash: "{{ _monitoring_config_hash.gatus }}"
@@ -271,12 +259,12 @@ services:
     deploy:
       resources:
         limits:
-          memory: {{ monitoring_gatus_memory_limit }}
+          memory: {{ _monitoring_gatus_memory_limit }}
 
 {% endif %}
   grafana:
     <<: *hardening
-    image: {{ monitoring_grafana_image }}
+    image: {{ _monitoring_grafana_image }}
     user: "{{ _monitoring_uid.grafana }}:{{ _monitoring_uid.grafana }}"
     labels:
       config_hash: "{{ _monitoring_config_hash.grafana }}"
@@ -287,17 +275,12 @@ services:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana-admin-password
 {% if monitoring_logs %}
-      GF_PLUGINS_PREINSTALL_SYNC: victoriametrics-logs-datasource@{{ monitoring_victorialogs_datasource_version | regex_replace('^v', '') }}
+      GF_PLUGINS_PREINSTALL_SYNC: victoriametrics-logs-datasource@{{ _monitoring_victorialogs_datasource_version | regex_replace('^v', '') }}
 {% endif %}
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_USERS_ALLOW_SIGN_UP: "false"
-{% if _monitoring_center_tls %}
-      GF_SERVER_PROTOCOL: https
-      GF_SERVER_CERT_FILE: /run/secrets/grafana-tls-cert
-      GF_SERVER_CERT_KEY: /run/secrets/grafana-tls-key
-{% endif %}
 {% if _monitoring_grafana_oidc | bool %}
       # Sign-in through the issuer, back to this address; only the listed emails get in, each with its role.
 {% if 'GF_SERVER_ROOT_URL' not in monitoring_grafana_environment %}
@@ -338,10 +321,6 @@ services:
 {% if _monitoring_grafana_oidc | bool %}
       - grafana-oidc-client-secret
 {% endif %}
-{% if _monitoring_center_tls %}
-      - grafana-tls-cert
-      - grafana-tls-key
-{% endif %}
 {% if _monitoring_grafana_port | length > 0 %}
     ports:
       - "{{ monitoring_center_bind_address }}:{{ _monitoring_grafana_port }}:3000"
@@ -351,10 +330,7 @@ services:
         - CMD
         - wget
         - -qO-
-{% if _monitoring_center_tls %}
-        - --no-check-certificate
-{% endif %}
-        - {{ _monitoring_grafana_scheme }}://127.0.0.1:3000/api/health
+        - http://127.0.0.1:3000/api/health
       interval: 10s
       timeout: 5s
       retries: 12
@@ -374,28 +350,18 @@ services:
 
 networks:
   default:
-    name: {{ monitoring_center_project_name }}
+    name: {{ _monitoring_center_project_name }}
 
 # Written by the compose_app role to a root-only directory: readable in the containers that mount them, by nobody else on
 # the host.
 secrets:
   vmauth-config:
-    file: /etc/compose-app/{{ monitoring_center_project_name }}/vmauth-config.yml
+    file: /etc/compose-app/{{ _monitoring_center_project_name }}/vmauth-config.yml
   grafana-admin-password:
-    file: /etc/compose-app/{{ monitoring_center_project_name }}/grafana-admin-password
+    file: /etc/compose-app/{{ _monitoring_center_project_name }}/grafana-admin-password
 {% if _monitoring_grafana_oidc | bool %}
   grafana-oidc-client-secret:
-    file: /etc/compose-app/{{ monitoring_center_project_name }}/grafana-oidc-client-secret
+    file: /etc/compose-app/{{ _monitoring_center_project_name }}/grafana-oidc-client-secret
 {% endif %}
   alertmanager-config:
-    file: /etc/compose-app/{{ monitoring_center_project_name }}/alertmanager.yml
-{% if _monitoring_center_tls %}
-  vmauth-tls-cert:
-    file: /etc/compose-app/{{ monitoring_center_project_name }}/vmauth-tls.crt
-  vmauth-tls-key:
-    file: /etc/compose-app/{{ monitoring_center_project_name }}/vmauth-tls.key
-  grafana-tls-cert:
-    file: /etc/compose-app/{{ monitoring_center_project_name }}/grafana-tls.crt
-  grafana-tls-key:
-    file: /etc/compose-app/{{ monitoring_center_project_name }}/grafana-tls.key
-{% endif %}
+    file: /etc/compose-app/{{ _monitoring_center_project_name }}/alertmanager.yml

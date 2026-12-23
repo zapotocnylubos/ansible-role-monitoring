@@ -1,7 +1,7 @@
 # {{ ansible_managed }}
 # The center's own services, so their failures are alerts too.
 global:
-  scrape_interval: {{ monitoring_agent_scrape_interval }}
+  scrape_interval: {{ _monitoring_agent_scrape_interval }}
 
 scrape_configs:
 {% for job, target in {
@@ -16,12 +16,6 @@ scrape_configs:
    if not (job in ['victorialogs', 'vmalert-logs'] and not monitoring_logs)
    and not (job == 'gatus' and not monitoring_uptime) %}
   - job_name: {{ job }}
-{%   if job == 'vmauth' and _monitoring_center_tls %}
-    # vmauth's TLS covers its internal port; the certificate names the public host, not this one.
-    scheme: https
-    tls_config:
-      insecure_skip_verify: true
-{%   endif %}
     static_configs:
       - targets:
           - {{ target }}

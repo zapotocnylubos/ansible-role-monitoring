@@ -19,7 +19,6 @@ all:
         monitoring_agent: true
         monitoring_center_url: http://127.0.0.1:18427
         monitoring_agent_token: molecule-token-not-for-production-0123456789
-        monitoring_agent_scrape_interval: 10s
       hosts:
         noble:
           container_ip: 10.89.103.24
