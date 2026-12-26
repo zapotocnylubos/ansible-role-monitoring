@@ -7,7 +7,7 @@
     center_dir: /srv/monitoring
     ingest: http://127.0.0.1:8427
     grafana: http://127.0.0.1:3000
-    label: "{{ inventory_hostname }}"
+    label: "{{ monitoring_host_label }}"
     # Run inside the victoriametrics container, the one with wget on the stack's network.
     in_center: docker compose --project-directory {{ center_dir }} exec -T victoriametrics wget -qO-
   tasks:
@@ -441,7 +441,7 @@
     center_dir: /srv/monitoring
     in_center: docker compose --project-directory {{ center_dir }} exec -T victoriametrics wget -qO-
     alertmanager: http://127.0.0.1:9093/api/v2/alerts?active=true
-    label: "{{ inventory_hostname }}"
+    label: "{{ monitoring_host_label }}"
     # The heartbeat lines VictoriaLogs holds for this host, per log input.
     heartbeat_lines: >-
       {{ in_center }} 'http://victorialogs:9428/select/logsql/query?query={{

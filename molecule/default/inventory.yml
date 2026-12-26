@@ -27,6 +27,8 @@ all:
           molecule_image: debian:13
           monitoring_center: true
           monitoring_agent: true
+          # A dash and a dot, which the rules that name the fleet's hosts must carry.
+          monitoring_host_label: molecule-1.test
           monitoring_center_url: http://127.0.0.1:8427
           monitoring_agent_token: molecule-token-not-for-production-0123456789
           monitoring_grafana_admin_password: molecule-password-not-for-production

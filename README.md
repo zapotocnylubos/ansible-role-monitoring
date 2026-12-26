@@ -53,7 +53,7 @@ writing a rule. From one server to a fleet: the defaults fit a small setup, and 
 roles:
   - name: zapotocnylubos.monitoring
     src: git+https://github.com/zapotocnylubos/ansible-role-monitoring.git
-    version: v1.9.1
+    version: v1.9.2
   # The center and the Docker heartbeat are deployed with it.
   - name: zapotocnylubos.compose_app
     src: git+https://github.com/zapotocnylubos/ansible-role-compose-app.git
@@ -549,7 +549,7 @@ bin/check-email-template       # compares the mail's template with the pinned Al
 Each scenario runs check mode on a fresh host and on a converged one, and a second run that changes nothing. They
 test:
 
-- `default`, the center and its agent on Debian 13 with Docker: every service healthy; a token that only pushes, whose
+- `default`, the center and its agent on Debian 13 with Docker, under a label with a dash and a dot: every service healthy; a token that only pushes, whose
   `host` label is forced, and a wrong one refused; the agent's host, systemd, container, app, textfile and host state
   metrics and its journal, Docker and heartbeat logs arriving; every rule loading; Watchdog, BackupFailed, BackupMissed,
   InteractiveLogin, EndpointDown and a project's rule firing, and HostDown not; delivery to a webhook and the dead-man

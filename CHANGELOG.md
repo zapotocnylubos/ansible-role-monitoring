@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.2 (2026-12-26)
+
+- A host with a dash or a dot in its label, such as `web-1`, no longer stops every metric alert: vmalert refused the
+  rule `DockerHeartbeatMissing`, which names the fleet's hosts, and did not start.
+- On upgrade, a center with such a host gets its rules back; on any other nothing changes.
+
 ## 1.9.1 (2026-12-26)
 
 - Grafana 13.3.4, which fixes seven CVEs; VictoriaMetrics, vmauth and vmalert 1.159.0, built with a Go release that

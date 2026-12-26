@@ -89,8 +89,10 @@ _monitoring_agents: >-
   {%- endfor -%}
   {{ agents }}
 
-# The fleet's labels as one regular expression, for rules that must ignore hosts no longer in the inventory.
-_monitoring_agent_labels_regex: "{{ _monitoring_agents | map(attribute='label') | map('regex_escape') | join('|') }}"
+# The fleet's labels as one regular expression, for rules that must ignore hosts no longer in the inventory. Of what a
+# label may hold only the dot means anything in one, and it is escaped without a backslash: the expression goes in a
+# MetricsQL string, where vmalert refuses \- and \. and does not start.
+_monitoring_agent_labels_regex: "{{ _monitoring_agents | map(attribute='label') | map('replace', '.', '[.]') | join('|') }}"
 
 # The published ports as strings, empty (or null) for none.
 _monitoring_ingest_port: "{{ '' if monitoring_center_ingest_port in ['', none] else monitoring_center_ingest_port | string }}"
