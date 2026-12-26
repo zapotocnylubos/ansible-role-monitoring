@@ -123,6 +123,34 @@ prometheus.scrape "apps" {
   forward_to      = [prometheus.remote_write.center.receiver]
 }
 {% endif %}
+{% if monitoring_agent_otlp %}
+
+// Metrics that programs on this host push, such as command-line tools too short-lived to scrape.
+otelcol.receiver.otlp "apps" {
+  http {
+    endpoint = "127.0.0.1:4318"
+  }
+
+  output {
+    metrics = [otelcol.exporter.prometheus.apps.input]
+  }
+}
+
+otelcol.exporter.prometheus "apps" {
+  include_target_info = false
+  forward_to          = [prometheus.relabel.otlp.receiver]
+}
+
+// Who a program's user is does not belong in the center.
+prometheus.relabel "otlp" {
+  rule {
+    action = "labeldrop"
+    regex  = "user_.*|organization_id"
+  }
+
+  forward_to = [prometheus.remote_write.center.receiver]
+}
+{% endif %}
 
 prometheus.remote_write "center" {
   endpoint {

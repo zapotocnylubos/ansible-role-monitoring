@@ -53,7 +53,7 @@ writing a rule. From one server to a fleet: the defaults fit a small setup, and 
 roles:
   - name: zapotocnylubos.monitoring
     src: git+https://github.com/zapotocnylubos/ansible-role-monitoring.git
-    version: v1.9.2
+    version: v1.10.0
   # The center and the Docker heartbeat are deployed with it.
   - name: zapotocnylubos.compose_app
     src: git+https://github.com/zapotocnylubos/ansible-role-compose-app.git
@@ -159,6 +159,7 @@ Every variable, in [`defaults/main.yml`](defaults/main.yml) with a comment and i
 | `monitoring_agent_token`            | `""`                              | One host's own token, 32+ characters, instead of the derived one. In Vault.   |
 | `monitoring_center_ca_cert`         | `""`                              | A PEM CA the agent trusts for the center's TLS. Empty: the system's.          |
 | `monitoring_agent_scrape_targets`   | `[]`                              | Your apps' local `/metrics` endpoints, as `{name, url}`.                      |
+| `monitoring_agent_otlp`             | `false`                           | Receive metrics pushed over OTLP/HTTP at `127.0.0.1:4318`.                    |
 | `monitoring_agent_docker`           | `""`                              | Collect container metrics and logs. Empty: when the Docker socket exists.     |
 | `monitoring_agent_heartbeat`        | `true`                            | A heartbeat line to the journal and Docker logs every minute (with logs).     |
 | `monitoring_agent_watched_packages` | Docker, containerd, runc, kernels | Packages left out of unattended upgrades whose waiting upgrades are reported. |
@@ -330,6 +331,19 @@ monitoring_labels:
 monitoring_agent_scrape_targets:
   - name: shop
     url: http://127.0.0.1:9100/metrics
+```
+
+**Metrics a program pushes.** A command-line tool is too short-lived to scrape. With `monitoring_agent_otlp: true` the
+agent receives OpenTelemetry metrics at `http://127.0.0.1:4318`, over HTTP, from any user of the host; logs and traces
+are refused. It drops the attributes that name a person, `user.*` and `organization.id`. Counters must be cumulative.
+Claude Code, for one, sends its tokens, cost and active time with this environment:
+
+```sh
+CLAUDE_CODE_ENABLE_TELEMETRY=1
+OTEL_METRICS_EXPORTER=otlp
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=cumulative
 ```
 
 **Email through Google Workspace.** Its SMTP relay sends as any address of your domain, so the sender needs no

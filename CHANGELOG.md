@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.0 (2026-12-26)
+
+- `monitoring_agent_otlp: true` makes a host's agent receive the metrics local programs push over OTLP, at
+  `http://127.0.0.1:4318`, for tools too short-lived to scrape. Attributes that name a person are dropped.
+- On upgrade nothing changes until it is set.
+
 ## 1.9.2 (2026-12-26)
 
 - A host with a dash or a dot in its label, such as `web-1`, no longer stops every metric alert: vmalert refused the

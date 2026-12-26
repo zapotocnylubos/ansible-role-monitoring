@@ -31,6 +31,9 @@ monitoring_center_ca_cert: ""
 
 # Local Prometheus endpoints to scrape, as [{name, url}], e.g. {name: shop, url: http://127.0.0.1:9100/metrics}.
 monitoring_agent_scrape_targets: []
+# Receive metrics that local programs push over OTLP, at http://127.0.0.1:4318. Any local user can push. Attributes that
+# name a person (user.* and organization.id) are dropped.
+monitoring_agent_otlp: false
 # Collect container metrics and logs. Detected from the Docker socket when left empty.
 monitoring_agent_docker: ""
 # Write a heartbeat line to every log input each minute, so a quiet host is told apart from a broken one. Only with

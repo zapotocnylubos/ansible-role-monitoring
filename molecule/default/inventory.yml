@@ -37,6 +37,7 @@ all:
           monitoring_agent_scrape_targets:
             - name: molecule-app
               url: http://127.0.0.1:8428/metrics
+          monitoring_agent_otlp: true
           monitoring_labels:
             environment: molecule
           # Short enough for verify to wait past it, long enough for the heartbeat of every minute to arrive in it.

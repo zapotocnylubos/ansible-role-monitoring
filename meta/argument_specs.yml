@@ -46,6 +46,9 @@ argument_specs:
         type: list
         elements: dict
         description: Local Prometheus endpoints to scrape, as dictionaries with name and url.
+      monitoring_agent_otlp:
+        type: bool
+        description: Receive metrics pushed over OTLP/HTTP at 127.0.0.1:4318, without the attributes that name a person.
       monitoring_agent_docker:
         type: raw
         description: Collect container metrics and logs. Empty detects Docker from its socket.

@@ -121,6 +121,35 @@
       loop_control:
         label: "{{ item.what }}"
 
+    - name: Push a metric over OTLP, with who sent it
+      ansible.builtin.uri:
+        url: http://127.0.0.1:4318/v1/metrics
+        method: POST
+        body_format: json
+        # Built as a string, for the same reason as the log line above.
+        body: >-
+          {{ {'resourceMetrics': [{
+               'resource': {'attributes': [{'key': 'service.name', 'value': {'stringValue': 'molecule-tool'}}]},
+               'scopeMetrics': [{'metrics': [{'name': 'molecule.otlp', 'sum': {
+                 'aggregationTemporality': 2, 'isMonotonic': true, 'dataPoints': [{
+                   'asDouble': 1.5,
+                   'timeUnixNano': (now(utc=true).timestamp() * 1000000000) | int | string,
+                   'attributes': [{'key': 'user.email', 'value': {'stringValue': 'someone@example.com'}},
+                                  {'key': 'kind', 'value': {'stringValue': 'probe'}}]}]}}]}]}]} | to_json }}
+
+    - name: It arrives with this host's label and without who sent it
+      ansible.builtin.command: "{{ in_center }} 'http://127.0.0.1:8428/api/v1/export?match[]=molecule_otlp_total'"
+      register: verify_otlp
+      until: verify_otlp.stdout | length > 0
+      retries: 15
+      delay: 2
+      changed_when: false
+      failed_when: >-
+        verify_otlp.rc != 0 or verify_otlp.stdout | length == 0
+        or (verify_otlp.stdout_lines | first | from_json).metric.host != label
+        or (verify_otlp.stdout_lines | first | from_json).metric.kind != 'probe'
+        or 'user_email' in (verify_otlp.stdout_lines | first | from_json).metric
+
     - name: The agent's logs arrive with this host's label
       ansible.builtin.command: "{{ in_center }} 'http://victorialogs:9428/select/logsql/query?query={{ item.query | urlencode }}&limit=1'"
       register: verify_agent_log
