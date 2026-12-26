@@ -9,7 +9,7 @@ all:
     molecule_stub_ip: 10.89.102.20
     molecule_mail: monitoring-test-default-mail
     molecule_mail_ip: 10.89.102.21
-    molecule_mail_image: axllent/mailpit:v1.34.1
+    molecule_mail_image: axllent/mailpit:v1.35.1
   children:
     hosts_under_test:
       vars:

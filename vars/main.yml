@@ -3,13 +3,13 @@
 # Grafana's apt repository lags its GitHub releases, so a version of Alloy must be there before it is set here.
 _monitoring_alloy_version: 1.22.1
 _monitoring_agent_heartbeat_image: busybox:1.38.0
-_monitoring_victoriametrics_image: victoriametrics/victoria-metrics:v1.158.0
-_monitoring_victorialogs_image: victoriametrics/victoria-logs:v1.56.0
-_monitoring_vmauth_image: victoriametrics/vmauth:v1.158.0
-_monitoring_vmalert_image: victoriametrics/vmalert:v1.158.0
+_monitoring_victoriametrics_image: victoriametrics/victoria-metrics:v1.159.0
+_monitoring_victorialogs_image: victoriametrics/victoria-logs:v1.57.0
+_monitoring_vmauth_image: victoriametrics/vmauth:v1.159.0
+_monitoring_vmalert_image: victoriametrics/vmalert:v1.159.0
 _monitoring_alertmanager_image: prom/alertmanager:v0.35.1
 _monitoring_gatus_image: ghcr.io/twin/gatus:v5.38.0
-_monitoring_grafana_image: grafana/grafana:13.3.3
+_monitoring_grafana_image: grafana/grafana:13.3.4
 _monitoring_victorialogs_datasource_version: v0.36.1
 
 # Where the center's stack lives, and its Compose project's name.

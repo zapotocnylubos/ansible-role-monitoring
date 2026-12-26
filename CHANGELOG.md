@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.1 (2026-12-26)
+
+- Grafana 13.3.4, which fixes seven CVEs; VictoriaMetrics, vmauth and vmalert 1.159.0, built with a Go release that
+  fixes vulnerabilities; and VictoriaLogs 1.57.0, which refuses requests that change its state from another site's page.
+- On upgrade, a center dumps Grafana's and Alertmanager's data, stopping both for some 10 to 30 seconds, and recreates
+  the services with a new image, for seconds; agents send again what was refused meanwhile. Agents do not change.
+
 ## 1.9.0 (2026-12-23)
 
 Fewer options: 28 are gone, most of them never worth changing. An inventory that sets one is refused before anything

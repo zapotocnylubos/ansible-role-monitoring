@@ -4,10 +4,10 @@
 roles:
   - name: zapotocnylubos.compose_app
     src: git+https://github.com/zapotocnylubos/ansible-role-compose-app.git
-    version: v1.0.0
+    version: v1.0.3
   - name: zapotocnylubos.docker
     src: git+https://github.com/zapotocnylubos/ansible-role-docker.git
-    version: v1.0.1
+    version: v1.0.3
 collections:
   - name: community.docker
     version: 5.4.2
