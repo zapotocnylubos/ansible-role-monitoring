@@ -9,5 +9,10 @@ roles:
     src: git+https://github.com/zapotocnylubos/ansible-role-docker.git
     version: v1.0.3
 collections:
-  - name: community.docker
+  # From GitHub, with the one it depends on: an outage of Ansible Galaxy would stop every test and release.
+  - name: https://github.com/ansible-collections/community.library_inventory_filtering.git
+    type: git
+    version: 1.1.5
+  - name: https://github.com/ansible-collections/community.docker.git
+    type: git
     version: 5.4.2
