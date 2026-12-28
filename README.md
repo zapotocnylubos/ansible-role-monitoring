@@ -53,7 +53,7 @@ writing a rule. From one server to a fleet: the defaults fit a small setup, and 
 roles:
   - name: zapotocnylubos.monitoring
     src: git+https://github.com/zapotocnylubos/ansible-role-monitoring.git
-    version: v1.11.0
+    version: v1.11.1
   # The center and the Docker heartbeat are deployed with it.
   - name: zapotocnylubos.compose_app
     src: git+https://github.com/zapotocnylubos/ansible-role-compose-app.git
@@ -196,7 +196,7 @@ Every variable, in [`defaults/main.yml`](defaults/main.yml) with a comment and i
 | `monitoring_center_deadman_url`              | `""`                | A dead-man check the Watchdog pings every minute.                                 |
 | `monitoring_uptime_checks`                   | `[]`                | Gatus endpoints to check from the center.                                         |
 | `monitoring_domains`                         | `[]`                | Domains whose registration expiry is watched.                                     |
-| `monitoring_center_absence_window`           | `5m`                | How long a host may be silent before HostDown or HeartbeatMissing.                |
+| `monitoring_center_absence_window`           | `5m`                | How long a host may be silent before HostDown; HeartbeatMissing waits 5 minutes more. |
 | `monitoring_center_alert_overrides`          | `{}`                | Turn off or retune a default alert: `enabled`, `for`, `threshold`.                |
 | `monitoring_center_rules`                    | `[]`                | Your own vmalert rule files, on the controller.                                   |
 | `monitoring_center_dashboards`               | `[]`                | Your own dashboards: a path, or `{path, folder}`.                                 |
@@ -478,7 +478,7 @@ monitoring_logs_retention: 30d
 | Alert                                                       | When                                                       |
 | ----------------------------------------------------------- | ---------------------------------------------------------- |
 | HostDown                                                    | an inventory host with the agent sends no metrics for 5 minutes |
-| HeartbeatMissing, DockerHeartbeatMissing                    | a host's journal or Docker logs stop arriving (with logs)  |
+| HeartbeatMissing, DockerHeartbeatMissing                    | a host still sends metrics, but its journal or Docker logs have stopped for some 10 minutes (with logs) |
 | DiskFull, DiskFillingUp                                     | over 80 %, or over 50 % and full within a day              |
 | CpuHigh, MemoryHigh                                         | over 90 % for 30 minutes                                   |
 | NetworkAnomaly                                              | outbound traffic 3× the past week's highest; silent the first week |
@@ -590,7 +590,8 @@ test:
   Alertmanager selected or Explore, whose query shows the failed backup; the rules listed in Grafana; the uptime checks;
   every dashboard query; a project's dashboard in its folder; the data sources, Alertmanager's too; past the absence
   window, the Watchdog pinging the dead-man URL every minute, every journal heartbeat labelled with its unit, sixty more
-  in a row too, and both heartbeats arriving without HeartbeatMissing, DockerHeartbeatMissing or HostDown, then the
+  in a row too, and both heartbeats arriving without HeartbeatMissing, DockerHeartbeatMissing or HostDown; an
+  agent stopped and started again firing HostDown alone; the
   journal's heartbeat stopped firing HeartbeatMissing alone, and resolving it when it runs again; a dump of Grafana's
   and Alertmanager's data before a change, every service running after it, the README's rollback restoring a Grafana
   setting and a silence from it, its dump leaving the stopped Grafana stopped until the apply starts it; a failed dump

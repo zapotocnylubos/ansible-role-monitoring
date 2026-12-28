@@ -10,8 +10,9 @@ HostDown:
   for: 0s
   severity: critical
 
+# Longer than the first heartbeats take to be counted once a host is back: its metrics arrive a few minutes sooner.
 HeartbeatMissing:
-  for: 0s
+  for: 5m
   severity: critical
 
 DiskFull:
@@ -95,12 +96,14 @@ AgentSendFailing:
   summary: "{{ $labels.host }}: the agent is failing to send some of its data"
 
 # A Docker host of the inventory that sent heartbeats in the past day and has stopped. Turn the heartbeat off on a host
-# and this fires once, for a day; remove a host from the inventory and it does not.
+# and this fires once, for a day; remove a host from the inventory and it does not. Only while the host still sends
+# metrics, and for as long as HeartbeatMissing, for the same reasons.
 DockerHeartbeatMissing:
   expr: >-
     max_over_time(monitoring_log_heartbeat_lines{source="docker", host=~"$fleet"}[1d])
     unless max_over_time(monitoring_log_heartbeat_lines{source="docker", host=~"$fleet"}[$absence])
-  for: 0s
+    and on (host) present_over_time(up{job="node"}[2m])
+  for: 5m
   severity: critical
   summary: "{{ $labels.host }}: no container logs arrive"
 

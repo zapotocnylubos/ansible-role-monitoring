@@ -194,7 +194,7 @@ argument_specs:
         description: Apex domains whose registration expiry is watched.
       monitoring_center_absence_window:
         type: str
-        description: How long a host may send no metrics, or no journal heartbeat, before HostDown or HeartbeatMissing.
+        description: How long a host may send no metrics before HostDown, or no heartbeat before HeartbeatMissing starts its 5 minutes.
       monitoring_center_alert_overrides:
         type: dict
         description: Per default alert, enabled, for and threshold.

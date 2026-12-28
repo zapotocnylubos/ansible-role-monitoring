@@ -601,6 +601,57 @@
         fail_msg: "{{ verify_journal_beats.stdout }}"
         quiet: true
 
+    # As a host that goes down: its metrics and its logs stop together, and its metrics are back first.
+    - name: Stop the agent
+      ansible.builtin.systemd_service:
+        name: alloy
+        state: stopped
+
+    - name: HostDown fires
+      ansible.builtin.uri:
+        url: "{{ alertmanager }}"
+        return_content: true
+      register: verify_down
+      until: "'HostDown' in verify_down.json | map(attribute='labels.alertname')"
+      retries: 40
+      delay: 10
+
+    # Past the next evaluations, where a heartbeat's window ends after the metrics' one.
+    - name: Wait two minutes more
+      ansible.builtin.pause:
+        minutes: 2
+
+    - name: Start the agent again
+      ansible.builtin.systemd_service:
+        name: alloy
+        state: started
+
+    - name: HostDown resolves, and no heartbeat is missing any more
+      ansible.builtin.uri:
+        url: >-
+          http://127.0.0.1:8428/api/v1/query?nocache=1&query={{
+          'ALERTS{alertname=~"HostDown|HeartbeatMissing|DockerHeartbeatMissing"}' | urlencode }}
+        return_content: true
+      register: verify_up
+      until: verify_up.json.data.result | length == 0
+      retries: 60
+      delay: 10
+
+    - name: List which of them fired since the start
+      ansible.builtin.uri:
+        url: >-
+          http://127.0.0.1:8428/api/v1/query?nocache=1&query={{
+          'count by (alertname) (last_over_time(ALERTS{alertname=~"HostDown|HeartbeatMissing|DockerHeartbeatMissing",
+          alertstate="firing"}[2h]))' | urlencode }}
+        return_content: true
+      register: verify_fired
+
+    - name: Only HostDown did
+      ansible.builtin.assert:
+        that: verify_fired.json.data.result | map(attribute='metric.alertname') | list == ['HostDown']
+        fail_msg: "{{ verify_fired.json.data.result | to_json }}"
+        quiet: true
+
     - name: Stop the journal's heartbeat
       ansible.builtin.systemd_service:
         name: monitoring-heartbeat.timer
@@ -614,7 +665,7 @@
       until: >-
         verify_missing.json | selectattr('labels.alertname', 'equalto', 'HeartbeatMissing')
         | selectattr('labels.host', 'equalto', label) | selectattr('labels.source', 'equalto', 'journal') | list | length == 1
-      retries: 40
+      retries: 70
       delay: 10
       failed_when: >-
         verify_missing.json | selectattr('labels.alertname', 'equalto', 'DockerHeartbeatMissing') | list | length > 0

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.11.1 (2026-12-28)
+
+- A host that goes down sends one alert, HostDown, and no longer HeartbeatMissing and DockerHeartbeatMissing with it,
+  when it goes or when it is back. These two now fire only while the host still sends metrics, after some 10 minutes
+  without its logs instead of 5.
+- On upgrade, a center dumps Grafana's and Alertmanager's data, stopping both for some 10 to 30 seconds, and recreates
+  vmalert. Agents do not change.
+
 ## 1.11.0 (2026-12-28)
 
 - `monitoring_alert_routes` sends the alerts its matchers match, such as those of one group of uptime checks, to an email

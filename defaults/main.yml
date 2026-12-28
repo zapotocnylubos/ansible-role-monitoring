@@ -126,7 +126,7 @@ monitoring_uptime_checks: []
 monitoring_domains: []
 
 # Rules.
-# How long a host may send no metrics, or no journal heartbeat, before HostDown or HeartbeatMissing.
+# How long a host may send no metrics before HostDown, or no heartbeat before HeartbeatMissing starts its 5 minutes.
 monitoring_center_absence_window: 5m
 # Per default alert: {AlertName: {enabled: false}} or {AlertName: {for: 10m, threshold: 85}}.
 monitoring_center_alert_overrides: {}
