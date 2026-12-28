@@ -86,6 +86,17 @@ ContainerRestarting:
   severity: warning
   summary: "{{ $labels.host }}: container {{ $labels.name }} keeps restarting"
 
+# A host whose Docker heartbeat arrives, so a container runs, and whose agent reports none: Docker or containerd refused
+# it, which leaves the machine's totals alone, and ContainerRestarting blind.
+ContainerMetricsMissing:
+  expr: >-
+    max by (host) (up{job="cadvisor"}) == 1
+    and on (host) max_over_time(monitoring_log_heartbeat_lines{source="docker"}[$absence])
+    unless on (host) container_last_seen{name!=""}
+  for: 15m
+  severity: warning
+  summary: "{{ $labels.host }}: no container metrics arrive"
+
 # A total failure stops these metrics too, and HostDown fires instead.
 AgentSendFailing:
   expr: >-

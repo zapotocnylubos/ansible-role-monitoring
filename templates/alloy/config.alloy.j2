@@ -72,8 +72,11 @@ prometheus.scrape "alloy" {
 
 prometheus.exporter.cadvisor "containers" {
   docker_host      = "unix:///var/run/docker.sock"
+  containerd_host  = {{ _monitoring_containerd_socket | to_json }}
   docker_only      = true
   storage_duration = "5m"
+  // Not a container's disk usage: only root reads its files, and each try would log an error every minute.
+  enabled_metrics  = ["cpu", "memory", "network", "diskIO", "oom_event", "pressure"]
   // Container labels hold build and config details, not data worth storing.
   store_container_labels = false
 }

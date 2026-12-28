@@ -84,6 +84,35 @@
   failed_when: false
   notify: Restart alloy
 
+- name: Write the units that pass the agent's connections on to containerd
+  when: _monitoring_agent_docker | bool
+  ansible.builtin.template:
+    src: alloy/{{ item }}.j2
+    dest: /etc/systemd/system/{{ item }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - monitoring-containerd.socket
+    - monitoring-containerd.service
+  register: monitoring_containerd_units
+  notify: Restart alloy
+
+# Restarting the socket restarts the service that requires it. In check mode, a unit not written yet cannot be started.
+- name: Listen for the agent's connections to containerd
+  when:
+    - _monitoring_agent_docker | bool
+    - not (ansible_check_mode and monitoring_containerd_units is changed)
+  ansible.builtin.systemd_service:
+    name: monitoring-containerd.socket
+    state: "{{ 'restarted' if monitoring_containerd_units is changed else 'started' }}"
+    enabled: true
+    daemon_reload: "{{ monitoring_containerd_units is changed }}"
+
+- name: Stop passing connections on to containerd where the agent does not collect from Docker
+  when: not _monitoring_agent_docker | bool
+  ansible.builtin.include_tasks: remove_containerd.yml
+
 - name: Create the textfile directory
   ansible.builtin.file:
     path: "{{ _monitoring_textfile_dir }}"

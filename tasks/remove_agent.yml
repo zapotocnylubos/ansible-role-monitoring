@@ -21,6 +21,9 @@
     - monitoring_remove_timers is failed
     - "'Could not find the requested service' not in monitoring_remove_timers.msg | default('')"
 
+- name: Stop passing the agent's connections on to containerd
+  ansible.builtin.include_tasks: remove_containerd.yml
+
 - name: Stop Alloy
   ansible.builtin.systemd_service:
     name: alloy

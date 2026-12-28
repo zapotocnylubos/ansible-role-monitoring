@@ -1,0 +1,19 @@
+# {{ ansible_managed }}
+# Docker's containerd image store, the default since Docker 29, leaves a container's details to containerd, whose socket
+# only root opens. The agent runs as a user of its own, so root passes its connections on.
+[Unit]
+Description=Pass the monitoring agent's connections on to containerd
+Requires=monitoring-containerd.socket
+After=monitoring-containerd.socket
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd /run/containerd/containerd.sock
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=64M

@@ -1,0 +1,13 @@
+# {{ ansible_managed }}
+[Unit]
+Description=containerd's socket for the monitoring agent
+
+[Socket]
+ListenStream={{ _monitoring_containerd_socket }}
+SocketUser=root
+SocketGroup=alloy
+SocketMode=0660
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

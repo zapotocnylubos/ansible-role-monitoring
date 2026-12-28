@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.12.0 (2026-12-28)
+
+- Container metrics arrive again from hosts where Docker keeps its images in containerd, the default since Docker 29:
+  there, the agent was refused by containerd and reported the machine's totals alone, so Container CPU and Container
+  memory stayed empty and ContainerRestarting never fired. A systemd socket, `monitoring-containerd.socket`, now passes
+  its connections on to containerd, whose settings do not change.
+- The Host dashboard has a table of the host's containers, with their CPU, memory, share of their memory limit, uptime
+  and restarts, and their network traffic; without container data, its panels say so.
+- ContainerMetricsMissing fires when a host's Docker heartbeat arrives, but no container's metrics. On a host whose
+  Docker still uses the older `overlay2` store it fires until that is changed: see the README's Good to know.
+- A container's disk usage is no longer asked for: the agent may not read it.
+- On upgrade, the agent restarts on every host with Docker, and ContainerRestarting fires for a container that has
+  been restarting unseen. A center dumps Grafana's and Alertmanager's data, stopping both for some 10 to 30 seconds,
+  and recreates the services whose settings changed.
+- On the way back to an earlier version, which does not know the socket, remove it on each host with Docker:
+  `sudo systemctl disable --now monitoring-containerd.socket && sudo rm /etc/systemd/system/monitoring-containerd.*`
+
 ## 1.11.1 (2026-12-28)
 
 - A host that goes down sends one alert, HostDown, and no longer HeartbeatMissing and DockerHeartbeatMissing with it,

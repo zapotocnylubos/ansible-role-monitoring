@@ -1,5 +1,12 @@
 # {{ ansible_managed }}
 # Alloy only reads the host; it writes only its WAL and positions under /var/lib/alloy.
+{% if _monitoring_agent_docker | bool %}
+[Unit]
+# It looks for Docker and containerd once, at its start, and without them reports no container until the next one.
+Wants=monitoring-containerd.socket
+After=docker.service monitoring-containerd.socket
+
+{% endif %}
 [Service]
 NoNewPrivileges=yes
 ProtectSystem=strict

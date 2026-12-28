@@ -83,6 +83,23 @@
         fail_msg: "{{ verify_alloy_groups.stdout }}"
         quiet: true
 
+    # Its own endpoint, before the push: only a container's name proves that Docker and containerd both answered it.
+    - name: Alloy reports the heartbeat's container by its name
+      when: molecule_docker
+      ansible.builtin.uri:
+        url: http://127.0.0.1:12345/api/v0/component/prometheus.exporter.cadvisor.containers/metrics
+        return_content: true
+      register: verify_cadvisor
+      until: verify_cadvisor.content is search('container_memory_working_set_bytes\\{[^}]*name="monitoring-agent-heartbeat-1"')
+      retries: 20
+      delay: 3
+
+    - name: Look for the units that pass its connections on to containerd
+      ansible.builtin.stat:
+        path: /etc/systemd/system/monitoring-containerd.socket
+      register: verify_containerd_unit
+      failed_when: verify_containerd_unit.stat.exists != molecule_docker
+
     - name: List the heartbeat's containers
       when: molecule_docker
       ansible.builtin.command: >-
@@ -191,6 +208,9 @@
         - /var/lib/monitoring/heartbeat
         - /etc/compose-app/monitoring-agent
         - /var/backups/compose-app/monitoring-agent
+        - /etc/systemd/system/monitoring-containerd.socket
+        - /etc/systemd/system/monitoring-containerd.service
+        - /run/monitoring-containerd.sock
       register: verify_off_files
       failed_when: verify_off_files.stat.exists
 
@@ -273,6 +293,9 @@
         - /var/lib/monitoring/heartbeat
         - /etc/compose-app/monitoring-agent
         - /var/backups/compose-app/monitoring-agent
+        - /etc/systemd/system/monitoring-containerd.socket
+        - /etc/systemd/system/monitoring-containerd.service
+        - /run/monitoring-containerd.sock
       register: removed_files
       failed_when: removed_files.stat.exists
 

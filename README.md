@@ -53,7 +53,7 @@ writing a rule. From one server to a fleet: the defaults fit a small setup, and 
 roles:
   - name: zapotocnylubos.monitoring
     src: git+https://github.com/zapotocnylubos/ansible-role-monitoring.git
-    version: v1.11.1
+    version: v1.12.0
   # The center and the Docker heartbeat are deployed with it.
   - name: zapotocnylubos.compose_app
     src: git+https://github.com/zapotocnylubos/ansible-role-compose-app.git
@@ -479,6 +479,7 @@ monitoring_logs_retention: 30d
 | ----------------------------------------------------------- | ---------------------------------------------------------- |
 | HostDown                                                    | an inventory host with the agent sends no metrics for 5 minutes |
 | HeartbeatMissing, DockerHeartbeatMissing                    | a host still sends metrics, but its journal or Docker logs have stopped for some 10 minutes (with logs) |
+| ContainerMetricsMissing                                     | the Docker heartbeat arrives, but no container's metrics for 15 minutes (with logs) |
 | DiskFull, DiskFillingUp                                     | over 80 %, or over 50 % and full within a day              |
 | CpuHigh, MemoryHigh                                         | over 90 % for 30 minutes                                   |
 | NetworkAnomaly                                              | outbound traffic 3× the past week's highest; silent the first week |
@@ -496,7 +497,14 @@ A host that is down mutes its other alerts. Thresholds and durations are in [`fi
 ## Good to know
 
 - **The docker group.** On a host with Docker, Alloy joins the `docker` group to read container logs and metrics,
-  which is root-equivalent. On a host without Docker it runs unprivileged.
+  which is root-equivalent. Where Docker keeps its images in containerd, the default since Docker 29, it needs
+  containerd's socket too: `monitoring-containerd.socket` passes its connections on, open to Alloy alone and
+  root-equivalent as well. On a host without Docker it has neither and runs unprivileged.
+- **Docker's older image store.** Where `docker info --format '{{.Driver}}'` says `overlay2`, as on a host whose Docker
+  was upgraded to 29, no container's metrics arrive: only root reads what they need. Logs do. ContainerMetricsMissing
+  fires there until Docker is moved to [containerd's image store](https://docs.docker.com/engine/storage/containerd/),
+  or the alert is turned off with `monitoring_center_alert_overrides`.
+- **A container's disk usage** is not collected: only root reads it. `docker system df --verbose` shows it on the host.
 - **When the center is down**, agents keep metrics in a write-ahead log for hours and send them on its return. Logs
   are retried for some minutes and then dropped: an outage longer than that loses the logs written during it.
 - **Log retention on the hosts** (the journal, Docker's capped logs) is your baseline's, such as [`zapotocnylubos.baseline`](https://github.com/zapotocnylubos/ansible-role-baseline); the
@@ -583,15 +591,17 @@ test:
 
 - `default`, the center and its agent on Debian 13 with Docker, under a label with a dash and a dot: every service healthy; a token that only pushes, whose
   `host` label is forced, and a wrong one refused; the agent's host, systemd, container, app, textfile and host state
-  metrics and its journal, Docker and heartbeat logs arriving; every rule loading; Watchdog, BackupFailed, BackupMissed,
+  metrics and its journal, Docker and heartbeat logs arriving; a container's
+  CPU, memory, limit, start and network under its name; every rule loading; Watchdog, BackupFailed, BackupMissed,
   InteractiveLogin, EndpointDown and a project's rule firing, and HostDown not; delivery to a webhook and the dead-man
   URL, and a route's alerts to its own webhook and email alone; an alert's link opening Grafana's Explore with its expression, whose query brings data back through Grafana; an
   alert's mail, taken by a mail server in the clear, every link of which Grafana answers, each one its alert groups with
   Alertmanager selected or Explore, whose query shows the failed backup; the rules listed in Grafana; the uptime checks;
   every dashboard query; a project's dashboard in its folder; the data sources, Alertmanager's too; past the absence
   window, the Watchdog pinging the dead-man URL every minute, every journal heartbeat labelled with its unit, sixty more
-  in a row too, and both heartbeats arriving without HeartbeatMissing, DockerHeartbeatMissing or HostDown; an
-  agent stopped and started again firing HostDown alone; the
+  in a row too, and both heartbeats arriving without HeartbeatMissing, DockerHeartbeatMissing or HostDown; a
+  container that keeps stopping firing ContainerRestarting; an agent stopped and started again firing HostDown alone;
+  one refused by containerd firing ContainerMetricsMissing; the
   journal's heartbeat stopped firing HeartbeatMissing alone, and resolving it when it runs again; a dump of Grafana's
   and Alertmanager's data before a change, every service running after it, the README's rollback restoring a Grafana
   setting and a silence from it, its dump leaving the stopped Grafana stopped until the apply starts it; a failed dump
@@ -619,7 +629,8 @@ test:
 - `agent-only`, on Ubuntu 24.04 with Docker and on Debian 12 and 13 without: pushes with the host's token; every journal
   heartbeat labelled with its unit, sixty in a row too; the host state report, its timer active with its next run set
   and its last run passed; Alloy in the docker group only with Docker; the Docker heartbeat healthy, taking over the one
-  of before 1.5, its last health checks all passing within its memory limit; turning Docker off removing it and its
+  of before 1.5, its last health checks all passing within its memory limit, and reported by its name; turning Docker off
+  removing it and its
   files, and a second run changing nothing; and removing the agent removing its package, user, units and files, and a
   second removal changing nothing.
 

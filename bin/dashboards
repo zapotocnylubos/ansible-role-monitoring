@@ -176,17 +176,79 @@ def overview():
     )
 
 
+def containers(c):
+    """The table of a host's containers, those nearest their memory limit first."""
+    table = panel(
+        "table",
+        "Containers",
+        [
+            target(f"sum by (name) (rate(container_cpu_usage_seconds_total{{{c}}}[5m]))", instant=True, ref="CPU"),
+            target(f"sum by (name) (container_memory_working_set_bytes{{{c}}})", instant=True, ref="Memory"),
+            target(f"100 * sum by (name) (container_memory_working_set_bytes{{{c}}}) / sum by (name) (container_spec_memory_limit_bytes{{{c}}} > 0)",
+                   instant=True, ref="Limit"),
+            target(f"time() - max by (name) (container_start_time_seconds{{{c}}})", instant=True, ref="Uptime"),
+            # Only of the containers there now: the hour behind it still holds the removed ones.
+            target(f"max by (name) (changes_prometheus(container_start_time_seconds{{{c}}}[1h])) and on (name) container_last_seen{{{c}}}",
+                   instant=True, ref="Restarts"),
+        ],
+        0, 28, 24, 10,
+        extra={"description": "CPU of 100% is one core. A container made again from the same image counts as restarted."},
+    )
+    table["options"] = {"sortBy": [{"displayName": "Memory of limit", "desc": True}]}
+    table["transformations"] = [
+        {"id": "merge", "options": {}},
+        {"id": "organize", "options": {"excludeByName": {"Time": True}, "renameByName": {
+            "name": "Container", "Value #CPU": "CPU", "Value #Memory": "Memory", "Value #Limit": "Memory of limit",
+            "Value #Uptime": "Uptime", "Value #Restarts": "Restarts in 1 h"}}},
+    ]
+
+    def column(name, unit, decimals=None, none="-", steps=None):
+        properties = [{"id": "unit", "value": unit}, {"id": "noValue", "value": none}]
+        if decimals is not None:
+            properties.append({"id": "decimals", "value": decimals})
+        if steps:
+            properties += [
+                {"id": "thresholds", "value": {"mode": "absolute", "steps": [{"color": k, "value": v} for k, v in steps]}},
+                {"id": "custom.cellOptions", "value": {"type": "color-background"}},
+            ]
+        return {"matcher": {"id": "byName", "options": name}, "properties": properties}
+
+    table["fieldConfig"]["overrides"] = [
+        column("CPU", "percentunit", 1),
+        column("Memory", "bytes"),
+        column("Memory of limit", "percent", 0, "no limit", [("green", None), ("orange", 80), ("red", 90)]),
+        column("Uptime", "s"),
+        column("Restarts in 1 h", "none", 0, steps=[("green", None), ("orange", 1), ("red", 4)]),
+    ]
+    return table
+
+
 def host():
     h = 'host="$host"'
+    c = f'name!="", {h}'
+    container_panels = [
+        containers(c),
+        timeseries("Container CPU", [target(f"sum by (name) (rate(container_cpu_usage_seconds_total{{{c}}}[$__rate_interval]))", "{{name}}")],
+                   0, 38, h=10, unit="percentunit"),
+        timeseries("Container memory", [target(f"sum by (name) (container_memory_working_set_bytes{{{c}}})", "{{name}}")],
+                   12, 38, h=10, unit="bytes"),
+        timeseries("Container network", [
+            target(f"sum by (name) (rate(container_network_receive_bytes_total{{{c}}}[$__rate_interval]))", "in {{name}}", ref="A"),
+            target(f"-sum by (name) (rate(container_network_transmit_bytes_total{{{c}}}[$__rate_interval]))", "out {{name}}", ref="B"),
+        ], 0, 48, w=24, unit="Bps"),
+    ]
+    for p in container_panels:
+        p["fieldConfig"]["defaults"]["noValue"] = "No container data: this host runs no Docker, or its agent cannot read it"
     logs = panel("logs", "Logs", [{"refId": "A", "datasource": VL, "expr": 'host:="$host"', "queryType": "instant"}],
-                 0, 40, 24, 12, datasource=VL)
+                 0, 56, 24, 12, datasource=VL)
     logs["options"] = {"showTime": True, "wrapLogMessage": True, "sortOrder": "Descending"}
     return dashboard(
         "monitoring-host",
         "Host",
         [
             stat("Up", f'up{{job="node", {h}}}', 0, 0, w=4, thresholds=[{"color": "red", "value": None}, {"color": "green", "value": 1}]),
-            stat("Uptime", f"time() - node_boot_time_seconds{{{h}}}", 4, 0, w=5, unit="s"),
+            stat("Uptime", f"time() - node_boot_time_seconds{{{h}}}", 4, 0, w=5, unit="s",
+                 thresholds=[{"color": "green", "value": None}]),
             stat("Reboot pending", f"host_reboot_required{{{h}}}", 9, 0, w=5,
                  thresholds=[{"color": "green", "value": None}, {"color": "orange", "value": 1}]),
             stat("Waiting upgrades", f"count(host_upgrades_pending{{{h}}}) or vector(0)", 14, 0, w=5,
@@ -210,10 +272,7 @@ def host():
                 target(f"rate(node_disk_read_bytes_total{{{h}}}[$__rate_interval])", "read {{device}}", ref="A"),
                 target(f"-rate(node_disk_written_bytes_total{{{h}}}[$__rate_interval])", "write {{device}}", ref="B"),
             ], 12, 20, unit="Bps"),
-            timeseries("Container CPU", [target(f'sum by (name) (rate(container_cpu_usage_seconds_total{{name!="", {h}}}[$__rate_interval]))', "{{name}}")],
-                       0, 28, h=12, unit="percentunit"),
-            timeseries("Container memory", [target(f'sum by (name) (container_memory_working_set_bytes{{name!="", {h}}})', "{{name}}")],
-                       12, 28, h=12, unit="bytes"),
+            *container_panels,
             logs,
         ],
         [variable("host", 'label_values(up{job="node"}, host)', "Host")],

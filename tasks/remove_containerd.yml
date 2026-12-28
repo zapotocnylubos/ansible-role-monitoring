@@ -1,0 +1,25 @@
+---
+# Stopping the socket stops the service that requires it.
+- name: Stop the agent's socket to containerd
+  ansible.builtin.systemd_service:
+    name: monitoring-containerd.socket
+    state: stopped
+    enabled: false
+  register: monitoring_remove_containerd
+  failed_when:
+    - monitoring_remove_containerd is failed
+    - "'Could not find the requested service' not in monitoring_remove_containerd.msg | default('')"
+
+- name: Remove its units
+  ansible.builtin.file:
+    path: /etc/systemd/system/{{ item }}
+    state: absent
+  loop:
+    - monitoring-containerd.socket
+    - monitoring-containerd.service
+  register: monitoring_remove_containerd_units
+
+- name: Forget its units  # noqa: no-handler - the agent's later tasks must find them gone
+  when: monitoring_remove_containerd_units is changed
+  ansible.builtin.systemd_service:
+    daemon_reload: true

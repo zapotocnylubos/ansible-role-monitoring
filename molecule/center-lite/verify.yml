@@ -96,7 +96,7 @@
       failed_when: >-
         verify_rules.rc != 0
         or rules | rejectattr('health', 'equalto', 'ok') | list | length > 0
-        or rules | map(attribute='name') | intersect(['HeartbeatMissing', 'DockerHeartbeatMissing', 'EndpointDown',
+        or rules | map(attribute='name') | intersect(['HeartbeatMissing', 'DockerHeartbeatMissing', 'ContainerMetricsMissing', 'EndpointDown',
                                                        'CertificateExpiring', 'DomainExpiring']) | length > 0
         or 'HostDown' not in rules | map(attribute='name')
       vars:

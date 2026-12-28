@@ -121,6 +121,31 @@
       loop_control:
         label: "{{ item.what }}"
 
+    # The machine's totals arrive without Docker or containerd answering the agent: only a container's name proves both.
+    # Docker inside a container shows each of them under two control groups, one of them empty, so over five minutes.
+    - name: A container's metrics arrive under its name
+      ansible.builtin.uri:
+        url: >-
+          http://127.0.0.1:8428/api/v1/query?nocache=1&query={{ ('max_over_time(' ~ item
+          ~ '{name="monitoring-victoriametrics-1", host="' ~ label ~ '"}[5m]) > 0') | urlencode }}
+        return_content: true
+      register: verify_container_metric
+      until: verify_container_metric.json.data.result | length > 0
+      retries: 30
+      delay: 4
+      loop:
+        - container_cpu_usage_seconds_total
+        - container_memory_working_set_bytes
+        - container_spec_memory_limit_bytes
+        - container_start_time_seconds
+        - container_network_receive_bytes_total
+
+    # Fires below, once it has restarted often enough. Docker waits longer between restarts of one that ran under 10s.
+    - name: Run a container that keeps stopping
+      ansible.builtin.command: >-
+        docker run --detach --name crashing --restart always busybox:1.38.0 sh -c 'sleep 11; exit 1'
+      changed_when: true
+
     - name: Push a metric over OTLP, with who sent it
       ansible.builtin.uri:
         url: http://127.0.0.1:4318/v1/metrics
@@ -621,6 +646,25 @@
       ansible.builtin.pause:
         minutes: 2
 
+    - name: ContainerRestarting fires for the container that keeps stopping, and for no other
+      ansible.builtin.uri:
+        url: >-
+          http://127.0.0.1:8428/api/v1/query?nocache=1&query={{
+          'count by (name) (last_over_time(ALERTS{alertname="ContainerRestarting", alertstate="firing"}[1h]))' | urlencode }}
+        return_content: true
+      register: verify_restarting
+      failed_when: verify_restarting.json.data.result | map(attribute='metric.name') | list != ['crashing']
+
+    - name: Remove it
+      ansible.builtin.command: docker rm --force crashing
+      changed_when: true
+
+    # As it was before 1.12: the agent looks for containerd at its start, is refused, and reports no container.
+    - name: Keep the agent from containerd
+      ansible.builtin.file:
+        path: /run/monitoring-containerd.sock
+        mode: "0600"
+
     - name: Start the agent again
       ansible.builtin.systemd_service:
         name: alloy
@@ -635,6 +679,34 @@
       register: verify_up
       until: verify_up.json.data.result | length == 0
       retries: 60
+      delay: 10
+
+    - name: ContainerMetricsMissing fires
+      ansible.builtin.uri:
+        url: "{{ alertmanager }}"
+        return_content: true
+      register: verify_no_containers
+      until: "'ContainerMetricsMissing' in verify_no_containers.json | map(attribute='labels.alertname')"
+      retries: 60
+      delay: 10
+
+    - name: Let the agent reach containerd again
+      ansible.builtin.file:
+        path: /run/monitoring-containerd.sock
+        mode: "0660"
+
+    - name: Restart the agent
+      ansible.builtin.systemd_service:
+        name: alloy
+        state: restarted
+
+    - name: ContainerMetricsMissing resolves
+      ansible.builtin.uri:
+        url: "{{ alertmanager }}"
+        return_content: true
+      register: verify_containers_back
+      until: "'ContainerMetricsMissing' not in verify_containers_back.json | map(attribute='labels.alertname')"
+      retries: 40
       delay: 10
 
     - name: List which of them fired since the start

@@ -161,7 +161,7 @@ _monitoring_alerts: >-
 
 # The alerts of the parts that do not run, which could never fire.
 _monitoring_alerts_left_out: >-
-  {{ (['DockerHeartbeatMissing'] if not monitoring_logs | bool else [])
+  {{ (['DockerHeartbeatMissing', 'ContainerMetricsMissing'] if not monitoring_logs | bool else [])
      + (['EndpointDown', 'CertificateExpiring', 'DomainExpiring'] if not monitoring_uptime | bool else []) }}
 
 # The role's dashboards that apply: the uptime dashboard only with Gatus.
@@ -190,6 +190,9 @@ _monitoring_config_hash:
 _monitoring_agent_docker: >-
   {{ (monitoring_agent_docker | bool) if (monitoring_agent_docker | string | length > 0)
      else (monitoring_docker_socket.stat.exists | default(false)) }}
+
+# Where the agent reaches containerd, passed on by monitoring-containerd.service.
+_monitoring_containerd_socket: /run/monitoring-containerd.sock
 
 # This host's ingest token: its own, or the one derived from the fleet's secret, as the center derives it.
 _monitoring_agent_token: >-
