@@ -291,14 +291,14 @@
       register: verify_grafana_alerts
       failed_when: "'Watchdog' not in verify_grafana_alerts.json | map(attribute='labels.alertname')"
 
-    - name: Alertmanager delivered the Watchdog to the dead-man URL, and the backup alerts to the webhook
+    - name: Alertmanager delivered the Watchdog to the dead-man URL, the backup alerts to the webhook, and EndpointDown to its route's
       delegate_to: localhost
       become: false
       ansible.builtin.command: docker exec {{ molecule_stub }} cat /tmp/webhook.jsonl
       register: verify_webhook
       until: >-
         verify_webhook.rc == 0
-        and (verify_webhook.stdout_lines | map('from_json') | map(attribute='path') | unique | sort) == ['/alerts', '/deadman']
+        and (verify_webhook.stdout_lines | map('from_json') | map(attribute='path') | unique | sort) == ['/alerts', '/deadman', '/outside']
       retries: 30
       delay: 5
       changed_when: false
@@ -316,6 +316,31 @@
       retries: 30
       delay: 5
       changed_when: false
+
+    # The center's own checks can fail while it starts: their group, monitoring-center, has mails of its own.
+    - name: Wait for the mail of EndpointDown for the group uptime
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command: docker exec {{ molecule_mail }} wget -qO- http://127.0.0.1:8025/api/v1/messages
+      register: verify_routed
+      until: >-
+        verify_routed.rc == 0
+        and (verify_routed.stdout | from_json).messages | default([], true) | selectattr('Subject', 'search', 'EndpointDown uptime ')
+        | list | length > 0
+      retries: 30
+      delay: 5
+      changed_when: false
+
+    - name: That mail went to its route alone, and every other to monitoring_alert_email_to
+      vars:
+        mails: "{{ (verify_routed.stdout | from_json).messages }}"
+        routed: "{{ mails | selectattr('Subject', 'search', 'EndpointDown uptime ') | list }}"
+        others: "{{ mails | rejectattr('Subject', 'search', 'EndpointDown uptime ') | list }}"
+      ansible.builtin.assert:
+        that:
+          - routed | map(attribute='To') | flatten | map(attribute='Address') | unique == ['outside@example.com']
+          - others | map(attribute='To') | flatten | map(attribute='Address') | unique == ['alerts@example.com']
+        fail_msg: "{{ mails | map(attribute='Subject') | list }}"
 
     - name: Read the mail
       delegate_to: localhost

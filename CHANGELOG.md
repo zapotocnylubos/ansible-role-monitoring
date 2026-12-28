@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.11.0 (2026-12-28)
+
+- `monitoring_alert_routes` sends the alerts its matchers match, such as those of one group of uptime checks, to an email
+  and webhooks of their own instead of the others.
+- Alerts of uptime checks are notified per `group`, which their subject names: two groups down at once are two mails.
+- On upgrade, a center dumps Grafana's and Alertmanager's data, stopping both for some 10 to 30 seconds, and recreates
+  Alertmanager; an uptime alert firing then is notified again. Agents do not change.
+
 ## 1.10.0 (2026-12-26)
 
 - `monitoring_agent_otlp: true` makes a host's agent receive the metrics local programs push over OTLP, at

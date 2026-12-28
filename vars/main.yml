@@ -99,7 +99,18 @@ _monitoring_ingest_port: "{{ '' if monitoring_center_ingest_port in ['', none] e
 _monitoring_grafana_port: "{{ '' if monitoring_center_grafana_port in ['', none] else monitoring_center_grafana_port | string }}"
 
 _monitoring_bind_is_loopback: "{{ monitoring_center_bind_address in ['127.0.0.1', '::1', 'localhost'] }}"
-_monitoring_email: "{{ monitoring_alert_email_to | length > 0 }}"
+_monitoring_email: >-
+  {{ monitoring_alert_email_to | length > 0
+     or monitoring_alert_routes | map(attribute='email_to', default='') | select | list | length > 0 }}
+
+# The routes' receivers in Alertmanager, named by their place.
+_monitoring_alert_route_receivers: >-
+  {%- set receivers = [] -%}
+  {%- for route in monitoring_alert_routes -%}
+  {%-   set _ = receivers.append({'name': 'route-' ~ loop.index, 'email_to': route.email_to | default(''),
+                                  'webhooks': route.webhooks | default([])}) -%}
+  {%- endfor -%}
+  {{ receivers }}
 
 _monitoring_textfile_dir: /var/lib/monitoring/textfile
 

@@ -21,6 +21,7 @@ route:
   group_by:
     - alertname
     - host
+    - group
   group_wait: {{ _monitoring_alertmanager_group_wait }}
   group_interval: {{ _monitoring_alertmanager_group_interval }}
   repeat_interval: {{ _monitoring_alertmanager_repeat_interval }}
@@ -35,6 +36,14 @@ route:
       group_wait: 0s
       group_interval: 1m
       repeat_interval: 30s
+{% for route in monitoring_alert_routes %}
+    - matchers: {{ route.matchers | to_json }}
+      receiver: {{ ('route-' ~ loop.index) | to_json }}
+      routes:
+        - matchers:
+            - severity="info"
+          repeat_interval: 24h
+{% endfor %}
     - matchers:
         - severity="info"
       receiver: default
@@ -55,25 +64,28 @@ inhibit_rules:
       - host
 
 receivers:
-  - name: default
-{% if _monitoring_email %}
+{% for receiver in [{'name': 'default', 'email_to': monitoring_alert_email_to, 'webhooks': monitoring_alert_webhooks}]
+   + _monitoring_alert_route_receivers %}
+  - name: {{ receiver.name | to_json }}
+{%   if receiver.email_to %}
     email_configs:
-      - to: {{ monitoring_alert_email_to | to_json }}
+      - to: {{ receiver.email_to | to_json }}
         send_resolved: true
-{% endif %}
-{% if monitoring_alert_webhooks %}
+{%   endif %}
+{%   if receiver.webhooks %}
     webhook_configs:
-{%   for hook in monitoring_alert_webhooks %}
+{%     for hook in receiver.webhooks %}
       - url: {{ hook.url | to_json }}
         send_resolved: {{ hook.send_resolved | default(true) | bool | to_json }}
-{%     if hook.token | default('') %}
+{%       if hook.token | default('') %}
         http_config:
           authorization:
             type: Bearer
             credentials: {{ hook.token | to_json }}
-{%     endif %}
-{%   endfor %}
-{% endif %}
+{%       endif %}
+{%     endfor %}
+{%   endif %}
+{% endfor %}
   - name: deadman
 {% if monitoring_center_deadman_url %}
     webhook_configs:

@@ -67,3 +67,10 @@ all:
           monitoring_alert_webhooks:
             - name: molecule
               url: http://10.89.102.20:18999/alerts
+          # The uptime checks' alerts, so EndpointDown, go here and not there.
+          monitoring_alert_routes:
+            - matchers:
+                - group="uptime"
+              email_to: outside@example.com
+              webhooks:
+                - url: http://10.89.102.20:18999/outside

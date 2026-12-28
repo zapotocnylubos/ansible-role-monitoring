@@ -184,6 +184,39 @@
           - verify_smtp_after.stat.checksum == verify_smtp_before.stat.checksum
         quiet: true
 
+# A route that notifies nobody would silence what it takes.
+- name: Verify an alert route to nowhere
+  hosts: hosts_under_test
+  become: true
+  gather_facts: false
+  tasks:
+    - name: A second route with matchers alone
+      block:
+        - name: Apply the role with it
+          ansible.builtin.include_role:
+            name: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"
+          vars:
+            monitoring_alert_routes:
+              - matchers: ['group="clients"']
+                email_to: clients@example.com
+              - matchers: ['group="external"']
+
+        - name: Not refused
+          ansible.builtin.set_fact:
+            verify_route_accepted: true
+      rescue:
+        - name: Refused, naming the variable and the route
+          ansible.builtin.assert:
+            that:
+              - "'monitoring_alert_routes, route 2 ' in ansible_failed_result.msg"
+            quiet: true
+
+    - name: It was refused
+      ansible.builtin.assert:
+        that:
+          - verify_route_accepted is not defined
+        quiet: true
+
 # Behind another proxy: empty ports publish nothing.
 - name: Verify empty ports
   hosts: hosts_under_test

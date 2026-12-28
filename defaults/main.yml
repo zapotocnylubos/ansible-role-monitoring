@@ -108,6 +108,12 @@ monitoring_smtp_hello: ""
 monitoring_smtp_require_tls: true
 # Alertmanager webhook receivers, as [{name, url}], with an optional bearer `token` and `send_resolved`.
 monitoring_alert_webhooks: []
+# Alerts that go somewhere else, as [{matchers, email_to, webhooks}]: one that all of a route's matchers match goes to
+# that route's email and webhooks instead of those above. The first route that matches takes it. For example:
+#   - matchers: ['group="clients"']               # Alertmanager's matchers, on the alert's labels
+#     email_to: clients@example.com
+#     webhooks: []
+monitoring_alert_routes: []
 # A URL that alerts when its pings stop (healthchecks.io and the like). The Watchdog pings it every minute.
 monitoring_center_deadman_url: ""
 

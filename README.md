@@ -53,7 +53,7 @@ writing a rule. From one server to a fleet: the defaults fit a small setup, and 
 roles:
   - name: zapotocnylubos.monitoring
     src: git+https://github.com/zapotocnylubos/ansible-role-monitoring.git
-    version: v1.10.0
+    version: v1.11.0
   # The center and the Docker heartbeat are deployed with it.
   - name: zapotocnylubos.compose_app
     src: git+https://github.com/zapotocnylubos/ansible-role-compose-app.git
@@ -192,6 +192,7 @@ Every variable, in [`defaults/main.yml`](defaults/main.yml) with a comment and i
 | `monitoring_smtp_hello`                      | sender's domain     | The name the center greets the mail server with.                                  |
 | `monitoring_smtp_require_tls`                | `true`              | False never uses STARTTLS: in the clear but on 465, and with no username.         |
 | `monitoring_alert_webhooks`                  | `[]`                | Webhook receivers, as `{name, url}` with an optional `token` and `send_resolved`. |
+| `monitoring_alert_routes`                    | `[]`                | Alerts that go elsewhere, as `{matchers, email_to, webhooks}`; see Recipes.       |
 | `monitoring_center_deadman_url`              | `""`                | A dead-man check the Watchdog pings every minute.                                 |
 | `monitoring_uptime_checks`                   | `[]`                | Gatus endpoints to check from the center.                                         |
 | `monitoring_domains`                         | `[]`                | Domains whose registration expiry is watched.                                     |
@@ -368,8 +369,25 @@ monitoring_alert_webhooks:
     token: "{{ vault_ntfy_token }}"
 ```
 
-Every alert goes to every receiver, the email and each webhook alike; there is no routing by severity or project
-yet.
+Every alert goes to every receiver, the email and each webhook alike, but those a route takes.
+
+**Some alerts to somewhere else.** A route sends the alerts its matchers match to its own email and webhooks, and not to
+the others; the first route that matches takes an alert. Matchers are Alertmanager's, on the alert's labels. The alerts of
+an uptime check carry its `group`, which also keeps each group's alerts in a mail of their own, so clients' sites can
+be kept apart, here by email alone and never to the phones:
+
+```yaml
+monitoring_uptime_checks:
+  - name: client's shop
+    group: clients
+    url: https://shop.example.com/health
+    conditions:
+      - "[STATUS] == 200"
+monitoring_alert_routes:
+  - matchers:
+      - group="clients"
+    email_to: clients@example.com
+```
 
 **Uptime, certificates and domains.** Checks run from the center, and the center's own ports are always checked:
 
@@ -567,7 +585,7 @@ test:
   `host` label is forced, and a wrong one refused; the agent's host, systemd, container, app, textfile and host state
   metrics and its journal, Docker and heartbeat logs arriving; every rule loading; Watchdog, BackupFailed, BackupMissed,
   InteractiveLogin, EndpointDown and a project's rule firing, and HostDown not; delivery to a webhook and the dead-man
-  URL; an alert's link opening Grafana's Explore with its expression, whose query brings data back through Grafana; an
+  URL, and a route's alerts to its own webhook and email alone; an alert's link opening Grafana's Explore with its expression, whose query brings data back through Grafana; an
   alert's mail, taken by a mail server in the clear, every link of which Grafana answers, each one its alert groups with
   Alertmanager selected or Explore, whose query shows the failed backup; the rules listed in Grafana; the uptime checks;
   every dashboard query; a project's dashboard in its folder; the data sources, Alertmanager's too; past the absence

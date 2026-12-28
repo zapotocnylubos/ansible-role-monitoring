@@ -173,6 +173,13 @@ argument_specs:
         elements: dict
         no_log: true
         description: Alertmanager webhook receivers, as dictionaries with name, url, and optionally a bearer token and send_resolved.
+      monitoring_alert_routes:
+        type: list
+        elements: dict
+        no_log: true
+        description: >-
+          Alerts that go elsewhere, as dictionaries with matchers and email_to, webhooks or both. The first route that
+          matches an alert takes it.
       monitoring_center_deadman_url:
         type: str
         no_log: true

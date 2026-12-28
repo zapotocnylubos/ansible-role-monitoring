@@ -18,11 +18,36 @@
       With monitoring_center, monitoring_grafana_admin_password must have at least 12 characters; a non-loopback
       monitoring_center_bind_address needs monitoring_center_allow_plain_http, since the center speaks plain HTTP: keep it
       on 127.0.0.1 behind a proxy that serves HTTPS, or allow it on a network you trust;
-      monitoring_alert_email_to needs monitoring_smtp_host and monitoring_smtp_from; monitoring_smtp_username needs
+      monitoring_alert_email_to, or a route's email_to, needs monitoring_smtp_host and monitoring_smtp_from; monitoring_smtp_username needs
       monitoring_smtp_require_tls, or monitoring_smtp_port 465, so that its password never crosses in the clear;
       monitoring_center_ingest_port and monitoring_center_grafana_port are ports (1-65535) or empty; and an empty
       monitoring_center_grafana_port needs monitoring_center_external_url, the address Grafana is reached at, for the
       links in alerts.
+    quiet: true
+
+# The message numbers the routes and shows none: their webhooks may hold tokens.
+- name: Check the alert routes
+  vars:
+    wrong: >-
+      {%- set numbers = [] -%}
+      {%- for route in monitoring_alert_routes -%}
+      {%-   set lists = [route.matchers | default([]), route.webhooks | default([])] -%}
+      {%-   if route.keys() | difference(['matchers', 'email_to', 'webhooks']) | length > 0
+                 or lists | select('string') | list | length > 0 or lists | reject('sequence') | list | length > 0
+                 or lists[0] | length == 0
+                 or lists[0] | map('string') | reject('match', '^\s*[a-zA-Z_]\w*\s*(=~|!~|!=|=)\s*[^\s=~]') | list | length > 0
+                 or lists[1] | rejectattr('url', 'defined') | list | length > 0
+                 or (lists[1] | length == 0 and route.email_to | default('', true) | length == 0) -%}
+      {%-     set _ = numbers.append(loop.index) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ numbers }}
+  ansible.builtin.assert:
+    that:
+      - wrong | length == 0
+    fail_msg: >-
+      In monitoring_alert_routes, route {{ wrong | join(', ') }} (counted from 1) is not a dictionary of matchers, a list
+      of at least one Alertmanager matcher such as group="clients", and email_to, webhooks (each with a url) or both.
     quiet: true
 
 - name: Check Grafana's sign-in through an issuer
